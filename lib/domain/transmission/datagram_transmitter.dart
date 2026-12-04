@@ -74,14 +74,15 @@ abstract class DatagramTransmitter extends BaseTransmitter {
       final sent = socket.send(utf8.encode(data), target, targetPort);
       if (sent <= 0) {
         debugPrint(
-            '[${runtimeType}] send returned $sent (packet likely dropped)');
+          '[$runtimeType] send returned $sent (packet likely dropped)',
+        );
         return SendOutcome.failed;
       }
       recordSuccessfulSend();
       // Local acceptance: a datagram has no delivery acknowledgement.
       return SendOutcome.accepted;
     } catch (e) {
-      debugPrint('[${runtimeType}] send failed: $e');
+      debugPrint('[$runtimeType] send failed: $e');
       return SendOutcome.failed;
     }
   }
@@ -91,7 +92,7 @@ abstract class DatagramTransmitter extends BaseTransmitter {
     try {
       socket?.close();
     } catch (e) {
-      debugPrint('[${runtimeType}] error closing socket: $e');
+      debugPrint('[$runtimeType] error closing socket: $e');
     }
     socket = null;
   }

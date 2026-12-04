@@ -17,20 +17,13 @@ class AppTheme {
       error: _errorColor,
       brightness: Brightness.light,
     ),
-    appBarTheme: const AppBarTheme(
-      centerTitle: true,
-      elevation: 0,
-    ),
+    appBarTheme: const AppBarTheme(centerTitle: true, elevation: 0),
     cardTheme: CardThemeData(
       elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     ),
   );
@@ -63,11 +56,20 @@ class AppTheme {
     ),
     textTheme: const TextTheme(
       bodyLarge: TextStyle(
-          fontSize: 16, color: Colors.black, fontWeight: FontWeight.w500),
+        fontSize: 16,
+        color: Colors.black,
+        fontWeight: FontWeight.w500,
+      ),
       bodyMedium: TextStyle(
-          fontSize: 14, color: Colors.black87, fontWeight: FontWeight.w400),
+        fontSize: 14,
+        color: Colors.black87,
+        fontWeight: FontWeight.w400,
+      ),
       headlineSmall: TextStyle(
-          fontSize: 20, color: Colors.black, fontWeight: FontWeight.w700),
+        fontSize: 20,
+        color: Colors.black,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     inputDecorationTheme: const InputDecorationTheme(
       border: OutlineInputBorder(
@@ -105,20 +107,13 @@ class AppTheme {
       error: _errorColor,
       brightness: Brightness.dark,
     ),
-    appBarTheme: const AppBarTheme(
-      centerTitle: true,
-      elevation: 0,
-    ),
+    appBarTheme: const AppBarTheme(centerTitle: true, elevation: 0),
     cardTheme: CardThemeData(
       elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     ),
   );
@@ -150,9 +145,15 @@ class AppTheme {
     ),
     textTheme: const TextTheme(
       bodyLarge: TextStyle(
-          fontSize: 16, color: Colors.white, fontWeight: FontWeight.w500),
+        fontSize: 16,
+        color: Colors.white,
+        fontWeight: FontWeight.w500,
+      ),
       bodyMedium: TextStyle(
-          fontSize: 14, color: Colors.white70, fontWeight: FontWeight.w400),
+        fontSize: 14,
+        color: Colors.white70,
+        fontWeight: FontWeight.w400,
+      ),
     ),
     inputDecorationTheme: const InputDecorationTheme(
       border: OutlineInputBorder(

@@ -114,10 +114,8 @@ class NmeaBuilder {
   String buildVtg(GpsPosition pos, AppSettings settings) {
     if (!pos.hasFix) return '';
     final track = pos.heading == null ? '' : _formatCourse(pos.heading!);
-    final speedKnots =
-        pos.speed == null ? '' : knotsToNmeaSpeed(pos.speed!);
-    final speedKm =
-        pos.speed == null ? '' : kmPerHourToNmeaSpeed(pos.speed!);
+    final speedKnots = pos.speed == null ? '' : knotsToNmeaSpeed(pos.speed!);
+    final speedKm = pos.speed == null ? '' : kmPerHourToNmeaSpeed(pos.speed!);
     return buildNmeaSentence(
       'GP',
       'VTG',
@@ -151,7 +149,8 @@ class NmeaBuilder {
     final heading = _formatCourse(pos.heading!);
     final tOrM = settings.trueNorth ? 'T' : 'M';
     // PASHR is proprietary: the identifier is `$PASHR`, not `$GPPASHR`.
-    final body = 'PASHR,$time,$heading,$tOrM,'
+    final body =
+        'PASHR,$time,$heading,$tOrM,'
         '-0.0,-0.0,0.0,3.14159,3.14159,0.0,0';
     return '\$$body*${formatNmeaChecksum(nmeaChecksum(body))}\r\n';
   }

@@ -40,8 +40,7 @@ void main() {
 
     test('send() without start() is a no-op', () async {
       final tx = UdpMulticastTransmitter();
-      await expectLater(
-          tx.send(r'$GPGGA,test*00'), completes);
+      await expectLater(tx.send(r'$GPGGA,test*00'), completes);
       tx.dispose();
     });
 

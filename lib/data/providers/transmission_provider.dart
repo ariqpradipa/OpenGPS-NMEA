@@ -20,8 +20,9 @@ final nmeaBuilderProvider = Provider<NmeaBuilder>((ref) => const NmeaBuilder());
 final taipBuilderProvider = Provider<TaipBuilder>((ref) => const TaipBuilder());
 
 /// Injectable factory provider. Override in tests with a mock factory.
-final transmitterFactoryProvider =
-    Provider<TransmitterFactory>((ref) => createTransmitter);
+final transmitterFactoryProvider = Provider<TransmitterFactory>(
+  (ref) => createTransmitter,
+);
 
 // ── Transmission state ────────────────────────────────────────────────────────
 
@@ -120,8 +121,8 @@ class SentenceLogNotifier extends Notifier<List<SentenceLogEntry>> {
 
 final sentenceLogProvider =
     NotifierProvider<SentenceLogNotifier, List<SentenceLogEntry>>(
-  SentenceLogNotifier.new,
-);
+      SentenceLogNotifier.new,
+    );
 
 // ── Transmission coordinator ──────────────────────────────────────────────────
 
@@ -217,8 +218,9 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
 
     BaseTransmitter transmitter;
     try {
-      transmitter =
-          ref.read(transmitterFactoryProvider)(settings.connectionMethodIndex);
+      transmitter = ref.read(transmitterFactoryProvider)(
+        settings.connectionMethodIndex,
+      );
     } catch (e) {
       _failStart(describeTransmissionError(e), generation);
       return;
@@ -387,7 +389,8 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
       case SendOutcome.failed:
         state = state.copyWith(
           undeliveredCount: state.undeliveredCount + messages.length,
-          error: 'Could not send ${messages.length} frame(s); '
+          error:
+              'Could not send ${messages.length} frame(s); '
               'check the connection.',
         );
     }
@@ -411,8 +414,8 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
 
 final transmissionCoordinatorProvider =
     NotifierProvider<TransmissionCoordinator, TransmissionState>(
-  TransmissionCoordinator.new,
-);
+      TransmissionCoordinator.new,
+    );
 
 /// Maps start failures onto text a user can act on.
 String describeTransmissionError(Object error) {

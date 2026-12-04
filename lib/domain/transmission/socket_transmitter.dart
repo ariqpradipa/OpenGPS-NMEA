@@ -30,8 +30,9 @@ class SocketTransmitter extends BaseTransmitter {
     setStatus(TransmitterStatus.connecting);
 
     final port = settings.socketPort;
-    final interval =
-        TransmissionFrequencyPreset.fromIndex(settings.frequencyIndex);
+    final interval = TransmissionFrequencyPreset.fromIndex(
+      settings.frequencyIndex,
+    );
     _idleTimeout = interval > const Duration(minutes: 5)
         ? interval * 3
         : const Duration(minutes: 5);
@@ -39,8 +40,7 @@ class SocketTransmitter extends BaseTransmitter {
     try {
       // `shared: false` so a second bind fails loudly instead of silently
       // creating a second listener on platforms that support SO_REUSEPORT.
-      _serverSocket =
-          await ServerSocket.bind(InternetAddress.anyIPv4, port);
+      _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, port);
       _acceptSubscription = _serverSocket!.listen(
         _handleClient,
         onError: (Object error) {
@@ -62,7 +62,7 @@ class SocketTransmitter extends BaseTransmitter {
       final code = e.osError?.errorCode;
       if (code == 48 /* EADDRINUSE macOS/iOS */ ||
           code == 98 /* EADDRINUSE Linux */ ||
-          code == 10048 /* WSAEADDRINUSE Windows */) {
+          code == 10048 /* WSAEADDRINUSE Windows */ ) {
         throw PortInUseError(port, cause: e);
       }
       rethrow;
@@ -109,8 +109,10 @@ class SocketTransmitter extends BaseTransmitter {
         .where((h) => now.difference(h.lastActivity) > _idleTimeout)
         .toList();
     for (final handle in stale) {
-      debugPrint('[SocketTransmitter] evicting idle client after '
-          '${now.difference(handle.lastActivity).inSeconds}s');
+      debugPrint(
+        '[SocketTransmitter] evicting idle client after '
+        '${now.difference(handle.lastActivity).inSeconds}s',
+      );
       _removeClient(handle);
     }
   }

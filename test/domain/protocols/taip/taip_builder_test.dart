@@ -6,15 +6,15 @@ import 'package:opengps_nmea/domain/protocols/taip/taip_builder.dart';
 /// 48.43262°N 017.00450°E, 159.4 m, 6.7056 m/s (15 mph), course 84.4°,
 /// 11:59:22 UTC (43162 s of day).
 GpsPosition _referencePosition() => GpsPosition(
-      latitude: 48.43262,
-      longitude: 17.00450,
-      altitude: 159.4,
-      speed: 6.7056,
-      heading: 84.4,
-      verticalSpeed: 1.0,
-      timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
-      hasFix: true,
-    );
+  latitude: 48.43262,
+  longitude: 17.00450,
+  altitude: 159.4,
+  speed: 6.7056,
+  heading: 84.4,
+  verticalSpeed: 1.0,
+  timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
+  hasFix: true,
+);
 
 AppSettings _settings() => AppSettings.defaults();
 
@@ -42,11 +42,18 @@ void main() {
   group('formatTaipTime', () {
     test('emits five digits of seconds since midnight', () {
       expect(builder.formatTaipTime(DateTime.utc(2024, 6, 15)), '00000');
-      expect(builder.formatTaipTime(DateTime.utc(2024, 6, 15, 0, 0, 1)), '00001');
-      expect(builder.formatTaipTime(DateTime.utc(2024, 6, 15, 23, 59, 59)),
-          '86399');
-      expect(builder.formatTaipTime(DateTime.utc(2024, 6, 15, 11, 59, 22)),
-          '43162');
+      expect(
+        builder.formatTaipTime(DateTime.utc(2024, 6, 15, 0, 0, 1)),
+        '00001',
+      );
+      expect(
+        builder.formatTaipTime(DateTime.utc(2024, 6, 15, 23, 59, 59)),
+        '86399',
+      );
+      expect(
+        builder.formatTaipTime(DateTime.utc(2024, 6, 15, 11, 59, 22)),
+        '43162',
+      );
     });
 
     test('normalises a local DateTime to UTC', () {

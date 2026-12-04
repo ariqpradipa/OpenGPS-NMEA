@@ -4,79 +4,68 @@ import 'package:integration_test/integration_test.dart';
 
 import 'package:opengps_nmea/main.dart' as app;
 
+/// End-to-end smoke tests. Run on a device or emulator:
+///
+/// ```
+/// flutter test integration_test -d <device-id>
+/// ```
+///
+/// These tests exercise the real plugins, so they are intentionally thin:
+/// anything protocol-related is covered by the unit suite.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  group('App Navigation', () {
-    testWidgets('app launches and shows main screen', (tester) async {
-      app.main();
-      await tester.pumpAndSettle(const Duration(seconds: 2));
+  Future<void> launch(WidgetTester tester) async {
+    app.main();
+    // First frame plus the settings document load.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+  }
 
+  group('App navigation', () {
+    testWidgets('launches and shows the main screen', (tester) async {
+      await launch(tester);
       expect(find.text('OpenGPS-NMEA'), findsOneWidget);
+      expect(find.text('Position'), findsOneWidget);
+      expect(find.text('Status'), findsOneWidget);
     });
 
-    testWidgets('settings button navigates to settings screen', (tester) async {
-      app.main();
-      await tester.pumpAndSettle(const Duration(seconds: 2));
+    testWidgets('opens settings from the app bar', (tester) async {
+      await launch(tester);
 
-      await tester.tap(find.byIcon(Icons.settings));
+      await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
 
       expect(find.text('Settings'), findsOneWidget);
-    });
-  });
-
-  group('Main Screen Elements', () {
-    testWidgets('displays OFF state by default', (tester) async {
-      app.main();
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-
-      expect(find.text('Off'), findsOneWidget);
-    });
-
-    testWidgets('displays position card', (tester) async {
-      app.main();
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-
-      expect(find.text('Position'), findsOneWidget);
-    });
-
-    testWidgets('displays status card', (tester) async {
-      app.main();
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-
-      expect(find.text('Status'), findsOneWidget);
-      expect(find.text('Tx'), findsOneWidget);
-      expect(find.text('Rx'), findsOneWidget);
-      expect(find.text('Clients'), findsOneWidget);
-    });
-
-    testWidgets('ON/OFF toggle present and functions', (tester) async {
-      app.main();
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-
-      expect(find.byType(Switch), findsOneWidget);
-
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Active'), findsOneWidget);
-    });
-  });
-
-  group('Settings Screen Elements', () {
-    testWidgets('renders all section tiles', (tester) async {
-      app.main();
-      await tester.pumpAndSettle(const Duration(seconds: 2));
-
-      await tester.tap(find.byIcon(Icons.settings));
-      await tester.pumpAndSettle();
-
       expect(find.text('General'), findsOneWidget);
-      expect(find.text('NMEA'), findsOneWidget);
-      expect(find.text('TAIP'), findsOneWidget);
+      expect(find.text('NMEA Messages'), findsOneWidget);
       expect(find.text('Connection'), findsOneWidget);
       expect(find.text('Network'), findsOneWidget);
+    });
+
+    testWidgets('opens the sentence log', (tester) async {
+      await launch(tester);
+
+      await tester.tap(find.byIcon(Icons.terminal_outlined));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sentence Log'), findsOneWidget);
+    });
+  });
+
+  group('Transmission toggle', () {
+    testWidgets('starts and stops the default TCP server', (tester) async {
+      await launch(tester);
+
+      expect(find.text('Off'), findsOneWidget);
+
+      await tester.tap(find.byType(Switch));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Active'), findsOneWidget);
+
+      await tester.tap(find.byType(Switch));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Off'), findsOneWidget);
     });
   });
 }

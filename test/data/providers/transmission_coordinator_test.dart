@@ -98,14 +98,14 @@ class _MutableSettingsNotifier extends AppSettingsNotifier {
 final DateTime _timestampValue = DateTime.utc(2024, 6, 15, 12);
 
 GpsPosition _gpsPosition() => GpsPosition(
-      latitude: 48.43262,
-      longitude: 17.0045,
-      altitude: 100,
-      speed: 5,
-      heading: 90,
-      timestamp: _timestampValue,
-      hasFix: true,
-    );
+  latitude: 48.43262,
+  longitude: 17.0045,
+  altitude: 100,
+  speed: 5,
+  heading: 90,
+  timestamp: _timestampValue,
+  hasFix: true,
+);
 
 class _Harness {
   _Harness(this.container, this.transmitter, this.positions);
@@ -134,10 +134,7 @@ class _Harness {
   }
 }
 
-_Harness _harness({
-  FakeTransmitter? transmitter,
-  AppSettings? settings,
-}) {
+_Harness _harness({FakeTransmitter? transmitter, AppSettings? settings}) {
   final fake = transmitter ?? FakeTransmitter();
   final positions = StreamController<GpsPosition>.broadcast();
   final container = ProviderContainer(
@@ -145,7 +142,8 @@ _Harness _harness({
       transmitterFactoryProvider.overrideWithValue((_) => fake),
       positionStreamProvider.overrideWith((ref) => positions.stream),
       appSettingsProvider.overrideWith(
-          () => _MutableSettingsNotifier(settings ?? AppSettings.defaults())),
+        () => _MutableSettingsNotifier(settings ?? AppSettings.defaults()),
+      ),
     ],
   );
   // Keep the coordinator alive for the lifetime of the test.
@@ -183,17 +181,19 @@ void main() {
       expect(h.transmitter.startCount, 1);
     });
 
-    test('does not force "connected" when the transport is reconnecting',
-        () async {
-      final fake = ReconnectingTransmitter();
-      final h = _harness(transmitter: fake);
-      addTearDown(h.dispose);
+    test(
+      'does not force "connected" when the transport is reconnecting',
+      () async {
+        final fake = ReconnectingTransmitter();
+        final h = _harness(transmitter: fake);
+        addTearDown(h.dispose);
 
-      await h.coordinator.start();
+        await h.coordinator.start();
 
-      expect(h.state.isActive, isTrue);
-      expect(h.state.transmitterStatus, TransmitterStatus.reconnecting);
-    });
+        expect(h.state.isActive, isTrue);
+        expect(h.state.transmitterStatus, TransmitterStatus.reconnecting);
+      },
+    );
 
     test('surfaces a start failure and turns itself off', () async {
       final fake = FakeTransmitter()..startError = PortInUseError(11123);
@@ -249,8 +249,11 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 400));
 
       expect(h.state.isActive, isFalse);
-      expect(h.transmitter.startCount, 1,
-          reason: 'OFF must dominate a pending restart');
+      expect(
+        h.transmitter.startCount,
+        1,
+        reason: 'OFF must dominate a pending restart',
+      );
     });
 
     test('a position arriving after OFF is not transmitted', () async {
@@ -338,19 +341,21 @@ void main() {
       expect(h.state.isActive, isTrue);
     });
 
-    test('leaves a reconnecting transmitter alone so backoff survives',
-        () async {
-      final h = _harness();
-      addTearDown(h.dispose);
+    test(
+      'leaves a reconnecting transmitter alone so backoff survives',
+      () async {
+        final h = _harness();
+        addTearDown(h.dispose);
 
-      await h.coordinator.start();
-      h.transmitter.setRunning(false);
-      h.transmitter.setStatus(TransmitterStatus.reconnecting);
+        await h.coordinator.start();
+        h.transmitter.setRunning(false);
+        h.transmitter.setStatus(TransmitterStatus.reconnecting);
 
-      await h.coordinator.verifyHealth();
+        await h.coordinator.verifyHealth();
 
-      expect(h.transmitter.startCount, 1);
-    });
+        expect(h.transmitter.startCount, 1);
+      },
+    );
 
     test('does nothing when the user turned transmission off', () async {
       final h = _harness();
@@ -476,9 +481,10 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
-      container
-          .read(sentenceLogProvider.notifier)
-          .addAll([r'$GPGGA,1*00', r'$GPRMC,1*00']);
+      container.read(sentenceLogProvider.notifier).addAll([
+        r'$GPGGA,1*00',
+        r'$GPRMC,1*00',
+      ]);
 
       expect(container.read(sentenceLogProvider), hasLength(2));
     });

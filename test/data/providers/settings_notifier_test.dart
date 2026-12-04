@@ -85,10 +85,14 @@ void main() {
       addTearDown(container.dispose);
       await container.read(settingsRepositoryProvider.future);
 
-      await container.read(appSettingsProvider.notifier).updateSingle(
+      await container
+          .read(appSettingsProvider.notifier)
+          .updateSingle(
             (s) => s.copyWith(targetPort: 4242, highContrast: true),
           );
-      await container.read(connectionProfilesProvider.notifier).saveProfile(
+      await container
+          .read(connectionProfilesProvider.notifier)
+          .saveProfile(
             const ConnectionProfile(
               id: 'p1',
               name: 'Boat',
@@ -132,8 +136,11 @@ void main() {
       loaded.complete(repository);
       await container.read(settingsRepositoryProvider.future);
 
-      expect(container.read(appSettingsProvider).highContrast, isTrue,
-          reason: 'the repository load must not overwrite a user edit');
+      expect(
+        container.read(appSettingsProvider).highContrast,
+        isTrue,
+        reason: 'the repository load must not overwrite a user edit',
+      );
     });
   });
 

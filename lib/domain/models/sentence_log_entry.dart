@@ -3,8 +3,5 @@ class SentenceLogEntry {
   final String sentence;
   final DateTime timestamp;
 
-  const SentenceLogEntry({
-    required this.sentence,
-    required this.timestamp,
-  });
+  const SentenceLogEntry({required this.sentence, required this.timestamp});
 }

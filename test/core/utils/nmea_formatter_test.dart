@@ -11,13 +11,15 @@ void main() {
       expect(nmeaLatToField(-33.8688), '3352.1280,S');
     });
 
-    test('carries rounding into the next degree instead of emitting 60 min',
-        () {
-      // 0.999999999° = 59.99999994′, which must become 1300.0000 rather than
-      // the invalid 1260.0000.
-      expect(nmeaLatToField(12.999999999), '1300.0000,N');
-      expect(nmeaLatToField(48.99999999), '4900.0000,N');
-    });
+    test(
+      'carries rounding into the next degree instead of emitting 60 min',
+      () {
+        // 0.999999999° = 59.99999994′, which must become 1300.0000 rather than
+        // the invalid 1260.0000.
+        expect(nmeaLatToField(12.999999999), '1300.0000,N');
+        expect(nmeaLatToField(48.99999999), '4900.0000,N');
+      },
+    );
 
     test('handles the poles and the equator', () {
       expect(nmeaLatToField(0), '0000.0000,N');
@@ -66,8 +68,10 @@ void main() {
 
     test('formats UTC time with milliseconds', () {
       expect(
-        nmeaTimeField(DateTime.utc(2024, 6, 15, 19, 49, 0, 882),
-            withMilliseconds: true),
+        nmeaTimeField(
+          DateTime.utc(2024, 6, 15, 19, 49, 0, 882),
+          withMilliseconds: true,
+        ),
         '194900.882',
       );
     });

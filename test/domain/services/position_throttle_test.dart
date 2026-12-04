@@ -6,27 +6,24 @@ GpsPosition _pos({
   double latitude = 48.43262,
   double longitude = 17.0045,
   DateTime? timestamp,
-}) =>
-    GpsPosition(
-      latitude: latitude,
-      longitude: longitude,
-      timestamp: timestamp ?? DateTime.utc(2024, 6, 15, 12),
-      hasFix: true,
-    );
+}) => GpsPosition(
+  latitude: latitude,
+  longitude: longitude,
+  timestamp: timestamp ?? DateTime.utc(2024, 6, 15, 12),
+  hasFix: true,
+);
 
 void main() {
   final start = DateTime.utc(2024, 6, 15, 12);
 
   group('interval', () {
     test('always emits the first observation', () {
-      final throttle =
-          PositionThrottle(interval: const Duration(seconds: 5));
+      final throttle = PositionThrottle(interval: const Duration(seconds: 5));
       expect(throttle.shouldEmit(_pos(), now: start), isTrue);
     });
 
     test('suppresses observations inside the interval', () {
-      final throttle =
-          PositionThrottle(interval: const Duration(seconds: 5));
+      final throttle = PositionThrottle(interval: const Duration(seconds: 5));
       expect(throttle.shouldEmit(_pos(), now: start), isTrue);
       expect(
         throttle.shouldEmit(_pos(), now: start.add(const Duration(seconds: 1))),
@@ -39,8 +36,7 @@ void main() {
     });
 
     test('emits once the interval has elapsed', () {
-      final throttle =
-          PositionThrottle(interval: const Duration(seconds: 5));
+      final throttle = PositionThrottle(interval: const Duration(seconds: 5));
       throttle.shouldEmit(_pos(), now: start);
       expect(
         throttle.shouldEmit(_pos(), now: start.add(const Duration(seconds: 5))),
@@ -59,8 +55,7 @@ void main() {
     });
 
     test('emits when the wall clock jumps backwards', () {
-      final throttle =
-          PositionThrottle(interval: const Duration(seconds: 5));
+      final throttle = PositionThrottle(interval: const Duration(seconds: 5));
       throttle.shouldEmit(_pos(), now: start);
       expect(
         throttle.shouldEmit(
@@ -72,15 +67,16 @@ void main() {
     });
 
     test('is not affected by a frozen GPS timestamp', () {
-      final throttle =
-          PositionThrottle(interval: const Duration(seconds: 5));
+      final throttle = PositionThrottle(interval: const Duration(seconds: 5));
       final frozen = DateTime.utc(2020);
       // Every observation carries the same (stale) GPS time, but wall clock
       // time advances, so output must still be produced.
       expect(throttle.shouldEmit(_pos(timestamp: frozen), now: start), isTrue);
       expect(
-        throttle.shouldEmit(_pos(timestamp: frozen),
-            now: start.add(const Duration(seconds: 6))),
+        throttle.shouldEmit(
+          _pos(timestamp: frozen),
+          now: start.add(const Duration(seconds: 6)),
+        ),
         isTrue,
       );
     });
@@ -117,10 +113,7 @@ void main() {
       );
       throttle.shouldEmit(_pos(), now: start);
       // ~111 metres north.
-      expect(
-        throttle.shouldEmit(_pos(latitude: 48.43362), now: start),
-        isTrue,
-      );
+      expect(throttle.shouldEmit(_pos(latitude: 48.43362), now: start), isTrue);
     });
 
     test('measures from the last emitted position, not the last sample', () {
@@ -135,8 +128,10 @@ void main() {
       // and the total stays below it because the baseline does not move.
       for (var i = 1; i <= 4; i++) {
         expect(
-          throttle.shouldEmit(_pos(latitude: 48.43262 + i * 0.00002),
-              now: start),
+          throttle.shouldEmit(
+            _pos(latitude: 48.43262 + i * 0.00002),
+            now: start,
+          ),
           isFalse,
         );
       }
@@ -152,14 +147,18 @@ void main() {
 
       // Moved far enough, but too soon.
       expect(
-        throttle.shouldEmit(_pos(latitude: 48.43362),
-            now: start.add(const Duration(seconds: 1))),
+        throttle.shouldEmit(
+          _pos(latitude: 48.43362),
+          now: start.add(const Duration(seconds: 1)),
+        ),
         isFalse,
       );
       // Far enough and old enough.
       expect(
-        throttle.shouldEmit(_pos(latitude: 48.43362),
-            now: start.add(const Duration(seconds: 11))),
+        throttle.shouldEmit(
+          _pos(latitude: 48.43362),
+          now: start.add(const Duration(seconds: 11)),
+        ),
         isTrue,
       );
     });
@@ -179,10 +178,7 @@ void main() {
         isFalse,
       );
       // 100 m+ from the origin: emitted.
-      expect(
-        throttle.shouldEmit(_pos(latitude: 48.43352), now: start),
-        isTrue,
-      );
+      expect(throttle.shouldEmit(_pos(latitude: 48.43352), now: start), isTrue);
     });
   });
 

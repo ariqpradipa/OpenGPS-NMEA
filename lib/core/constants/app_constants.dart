@@ -78,7 +78,8 @@ abstract class DefaultSettings {
   // ── Operational ─────────────────────────────────────────────────────
   static const bool operateInBackground = true;
   static const bool sendInOneTransmission = false;
-  static const int defaultFrequencyIndex = TransmissionFrequencyPreset.fiveSeconds;
+  static const int defaultFrequencyIndex =
+      TransmissionFrequencyPreset.fiveSeconds;
   static const int defaultAccuracyIndex = GpsAccuracyPreset.best;
   static const int defaultProtocolIndex = ProtocolPreset.nmea;
   static const int defaultConnectionMethodIndex = ConnectionMethodPreset.socket;
@@ -96,14 +97,10 @@ abstract class DefaultSettings {
   // ── GPS ─────────────────────────────────────────────────────────────
   static const double staticThresholdMeters = 1.5;
 
-  // ── BLE ─────────────────────────────────────────────────────────────
-  static const String defaultBleDeviceName = 'OpenGPS-NMEA';
-
   // ── Display ─────────────────────────────────────────────────────────
   static const int defaultSpeedUnitIndex = SpeedUnitPreset.knots;
 
   // ── Timeouts ────────────────────────────────────────────────────────
-  static const int liteTimeoutSeconds = 240;
   static const int tcpKeepaliveSeconds = 30;
   static const int tcpIdleTimeoutSeconds = 120;
 }
@@ -122,7 +119,6 @@ abstract class SettingsKeys {
   static const String sendInOneTransmission = 'sendInOneTransmission';
   static const String highContrast = 'highContrast';
   static const String trueNorth = 'trueNorth';
-  static const String operateWhenTerminated = 'operateWhenTerminated';
   static const String disableWhenStatic = 'disableWhenStatic';
   static const String displayDecimalMinutes = 'displayDecimalMinutes';
   static const String passwordHash = 'passwordHash';
@@ -135,8 +131,6 @@ abstract class SettingsKeys {
   static const String taipDeviceId = 'taipDeviceId';
   static const String taipPvEnabled = 'taipPvEnabled';
   static const String taipAlEnabled = 'taipAlEnabled';
-  static const String bleEnabled = 'bleEnabled';
-  static const String bleDeviceName = 'bleDeviceName';
   static const String customGptxt = 'customGptxt';
   static const String staticThresholdMeters = 'staticThresholdMeters';
   static const String ggaEnabled = 'ggaEnabled';
@@ -165,7 +159,6 @@ abstract class SettingsKeys {
     sendInOneTransmission,
     highContrast,
     trueNorth,
-    operateWhenTerminated,
     disableWhenStatic,
     displayDecimalMinutes,
     passwordHash,
@@ -178,8 +171,6 @@ abstract class SettingsKeys {
     taipDeviceId,
     taipPvEnabled,
     taipAlEnabled,
-    bleEnabled,
-    bleDeviceName,
     customGptxt,
     staticThresholdMeters,
     ggaEnabled,

@@ -44,7 +44,8 @@ String nmeaLonToField(double lon) {
 /// caller can pass any [DateTime] and still produce a valid sentence.
 String nmeaTimeField(DateTime dt, {bool withMilliseconds = false}) {
   final utc = dt.toUtc();
-  final base = '${_pad(utc.hour, 2)}'
+  final base =
+      '${_pad(utc.hour, 2)}'
       '${_pad(utc.minute, 2)}'
       '${_pad(utc.second, 2)}';
   if (withMilliseconds) {
@@ -86,13 +87,13 @@ String _coordinateField(
   final totalScaledMinutes = (absolute * _minutesPerDegree * _minuteScale)
       .round();
   final degrees = totalScaledMinutes ~/ (_minutesPerDegree * _minuteScale);
-  final scaledMinutes =
-      totalScaledMinutes % (_minutesPerDegree * _minuteScale);
+  final scaledMinutes = totalScaledMinutes % (_minutesPerDegree * _minuteScale);
 
   final wholeMinutes = scaledMinutes ~/ _minuteScale;
   final fractionalMinutes = scaledMinutes % _minuteScale;
 
-  final minStr = '${_pad(wholeMinutes, 2)}.'
+  final minStr =
+      '${_pad(wholeMinutes, 2)}.'
       '${_pad(fractionalMinutes, nmeaMinutePrecision)}';
   // Treat -0.0 as the positive hemisphere: it is not a real direction.
   final hemisphere = value < 0 ? negativeHemisphere : positiveHemisphere;
@@ -100,7 +101,11 @@ String _coordinateField(
   return '${_pad(degrees, degreeDigits)}$minStr,$hemisphere';
 }
 
-void _validateCoordinate(double value, {required double limit, required String name}) {
+void _validateCoordinate(
+  double value, {
+  required double limit,
+  required String name,
+}) {
   if (!value.isFinite) {
     throw ArgumentError.value(value, name, 'must be finite');
   }

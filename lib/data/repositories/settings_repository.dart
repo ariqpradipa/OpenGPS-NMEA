@@ -30,9 +30,7 @@ class SettingsRepository {
 
   /// Builds a repository over an already-created [SharedPreferences] instance.
   @visibleForTesting
-  static Future<SettingsRepository> forTesting(
-    SharedPreferences prefs,
-  ) async {
+  static Future<SettingsRepository> forTesting(SharedPreferences prefs) async {
     final repository = SettingsRepository._(prefs, AppSettings.defaults());
     await repository._loadOrMigrate();
     return repository;
@@ -74,8 +72,10 @@ class SettingsRepository {
 
   Future<void> saveConnectionProfiles(List<ConnectionProfile> profiles) async {
     final encoded = jsonEncode(profiles.map((p) => p.toJson()).toList());
-    final written =
-        await _prefs.setString(SettingsKeys.connectionProfiles, encoded);
+    final written = await _prefs.setString(
+      SettingsKeys.connectionProfiles,
+      encoded,
+    );
     if (!written) {
       throw StateError('Could not persist connection profiles');
     }
@@ -105,8 +105,10 @@ class SettingsRepository {
         _settings = SettingsCodec.decode(decoded);
         return;
       }
-      debugPrint('[SettingsRepository] Stored settings were unreadable; '
-          'falling back to defaults');
+      debugPrint(
+        '[SettingsRepository] Stored settings were unreadable; '
+        'falling back to defaults',
+      );
       _settings = AppSettings.defaults();
       return;
     }

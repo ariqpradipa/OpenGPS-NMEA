@@ -70,7 +70,10 @@ void main() {
 
     test('rejects non-finite coordinates', () {
       expect(mapPlatformPosition(_position(latitude: double.nan)), isNull);
-      expect(mapPlatformPosition(_position(longitude: double.infinity)), isNull);
+      expect(
+        mapPlatformPosition(_position(longitude: double.infinity)),
+        isNull,
+      );
     });
 
     group('fix validity', () {
@@ -89,16 +92,19 @@ void main() {
       });
 
       test('honours a custom threshold', () {
-        final mapped = mapPlatformPosition(_position(accuracy: 40),
-            maxAccuracyMeters: 30);
+        final mapped = mapPlatformPosition(
+          _position(accuracy: 40),
+          maxAccuracyMeters: 30,
+        );
         expect(mapped!.hasFix, isFalse);
       });
     });
 
     group('optional fields', () {
       test('turns an unavailable speed into null rather than a sentinel', () {
-        final mapped =
-            mapPlatformPosition(_position(speed: -1, hasSpeed: false));
+        final mapped = mapPlatformPosition(
+          _position(speed: -1, hasSpeed: false),
+        );
         expect(mapped!.speed, isNull);
       });
 
@@ -111,8 +117,9 @@ void main() {
       });
 
       test('turns an unavailable heading into null', () {
-        final mapped =
-            mapPlatformPosition(_position(heading: -1, hasHeading: false));
+        final mapped = mapPlatformPosition(
+          _position(heading: -1, hasHeading: false),
+        );
         expect(mapped!.heading, isNull);
       });
 
@@ -121,14 +128,16 @@ void main() {
       });
 
       test('drops an unavailable altitude', () {
-        final mapped =
-            mapPlatformPosition(_position(altitude: 0, hasAltitude: false));
+        final mapped = mapPlatformPosition(
+          _position(altitude: 0, hasAltitude: false),
+        );
         expect(mapped!.altitude, isNull);
       });
 
       test('drops an unavailable vertical speed', () {
         final mapped = mapPlatformPosition(
-            _position(verticalSpeed: 0, hasVerticalSpeed: false));
+          _position(verticalSpeed: 0, hasVerticalSpeed: false),
+        );
         expect(mapped!.verticalSpeed, isNull);
       });
     });

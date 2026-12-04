@@ -63,7 +63,10 @@ class ConnectionProfilesScreen extends ConsumerWidget {
   }
 
   void _showEditDialog(
-      BuildContext context, WidgetRef ref, ConnectionProfile? existing) {
+    BuildContext context,
+    WidgetRef ref,
+    ConnectionProfile? existing,
+  ) {
     showDialog<void>(
       context: context,
       builder: (context) => _ProfileEditDialog(
@@ -76,7 +79,10 @@ class ConnectionProfilesScreen extends ConsumerWidget {
   }
 
   Future<void> _confirmDelete(
-      BuildContext context, WidgetRef ref, ConnectionProfile profile) async {
+    BuildContext context,
+    WidgetRef ref,
+    ConnectionProfile profile,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -84,11 +90,13 @@ class ConnectionProfilesScreen extends ConsumerWidget {
         content: Text('Delete "${profile.name}"? This cannot be undone.'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete')),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -100,21 +108,28 @@ class ConnectionProfilesScreen extends ConsumerWidget {
   }
 
   Future<void> _applyProfile(
-      BuildContext context, WidgetRef ref, ConnectionProfile profile) async {
-    await ref.read(appSettingsProvider.notifier).updateSingle((s) => s.copyWith(
-          connectionMethodIndex: profile.connectionMethodIndex,
-          targetIpAddress: profile.targetIpAddress,
-          targetPort: profile.targetPort,
-          multicastGroupAddress: profile.multicastGroupAddress,
-          socketPort: profile.socketPort,
-          websocketPort: profile.websocketPort,
-          websocketUrl: profile.websocketUrl,
-          taipDeviceId: profile.taipDeviceId,
-        ));
+    BuildContext context,
+    WidgetRef ref,
+    ConnectionProfile profile,
+  ) async {
+    await ref
+        .read(appSettingsProvider.notifier)
+        .updateSingle(
+          (s) => s.copyWith(
+            connectionMethodIndex: profile.connectionMethodIndex,
+            targetIpAddress: profile.targetIpAddress,
+            targetPort: profile.targetPort,
+            multicastGroupAddress: profile.multicastGroupAddress,
+            socketPort: profile.socketPort,
+            websocketPort: profile.websocketPort,
+            websocketUrl: profile.websocketUrl,
+            taipDeviceId: profile.taipDeviceId,
+          ),
+        );
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Applied "${profile.name}"')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Applied "${profile.name}"')));
   }
 }
 
@@ -137,10 +152,11 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        title: Text(profile.name,
-            style: const TextStyle(fontWeight: FontWeight.w600)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        title: Text(
+          profile.name,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
         subtitle: Text(
           describeProfileEndpoint(profile),
           style: const TextStyle(fontSize: 12),
@@ -149,15 +165,16 @@ class _ProfileCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: 'Edit',
-                onPressed: onEdit),
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Edit',
+              onPressed: onEdit,
+            ),
             IconButton(
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
-                tooltip: 'Delete',
-                onPressed: onDelete),
-            FilledButton.tonal(
-                onPressed: onApply, child: const Text('Apply')),
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              tooltip: 'Delete',
+              onPressed: onDelete,
+            ),
+            FilledButton.tonal(onPressed: onApply, child: const Text('Apply')),
           ],
         ),
       ),
@@ -237,22 +254,26 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
     final p = widget.existing;
     _nameCtrl = TextEditingController(text: p?.name ?? '');
     _ipCtrl = TextEditingController(
-        text: p?.targetIpAddress ?? DefaultSettings.defaultTargetIpAddress);
+      text: p?.targetIpAddress ?? DefaultSettings.defaultTargetIpAddress,
+    );
     _portCtrl = TextEditingController(
-        text: (p?.targetPort ?? DefaultSettings.defaultPort).toString());
+      text: (p?.targetPort ?? DefaultSettings.defaultPort).toString(),
+    );
     _socketPortCtrl = TextEditingController(
-        text: (p?.socketPort ?? DefaultSettings.defaultPort).toString());
+      text: (p?.socketPort ?? DefaultSettings.defaultPort).toString(),
+    );
     _multicastCtrl = TextEditingController(
-        text: p?.multicastGroupAddress ??
-            DefaultSettings.defaultMulticastAddress);
+      text: p?.multicastGroupAddress ?? DefaultSettings.defaultMulticastAddress,
+    );
     _websocketPortCtrl = TextEditingController(
-        text: (p?.websocketPort ?? DefaultSettings.defaultWebsocketPort)
-            .toString());
+      text: (p?.websocketPort ?? DefaultSettings.defaultWebsocketPort)
+          .toString(),
+    );
     _websocketUrlCtrl = TextEditingController(text: p?.websocketUrl ?? '');
     _taipIdCtrl = TextEditingController(
-        text: p?.taipDeviceId ?? DefaultSettings.defaultTaipDeviceId);
-    _methodIndex =
-        p?.connectionMethodIndex ?? ConnectionMethodPreset.socket;
+      text: p?.taipDeviceId ?? DefaultSettings.defaultTaipDeviceId,
+    );
+    _methodIndex = p?.connectionMethodIndex ?? ConnectionMethodPreset.socket;
   }
 
   @override
@@ -271,8 +292,8 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
   void _save() {
     if (!_formKey.currentState!.validate()) return;
 
-    final id = widget.existing?.id ??
-        DateTime.now().microsecondsSinceEpoch.toString();
+    final id =
+        widget.existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
     final profile = ConnectionProfile(
       id: id,
       name: _nameCtrl.text.trim(),
@@ -295,8 +316,7 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
   Widget build(BuildContext context) {
     final isSocket = _methodIndex == ConnectionMethodPreset.socket;
     final isWebSocket = _methodIndex == ConnectionMethodPreset.webSocket;
-    final isMulticast =
-        _methodIndex == ConnectionMethodPreset.udpMulticast;
+    final isMulticast = _methodIndex == ConnectionMethodPreset.udpMulticast;
 
     return AlertDialog(
       title: Text(widget.existing == null ? 'New Profile' : 'Edit Profile'),
@@ -315,30 +335,38 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
               const SizedBox(height: 12),
               DropdownButtonFormField<int>(
                 initialValue: _methodIndex,
-                decoration:
-                    const InputDecoration(labelText: 'Connection Method'),
+                decoration: const InputDecoration(
+                  labelText: 'Connection Method',
+                ),
                 items: const [
                   DropdownMenuItem(
-                      value: ConnectionMethodPreset.socket,
-                      child: Text('Socket (TCP Server)')),
+                    value: ConnectionMethodPreset.socket,
+                    child: Text('Socket (TCP Server)'),
+                  ),
                   DropdownMenuItem(
-                      value: ConnectionMethodPreset.tcpClient,
-                      child: Text('TCP Client')),
+                    value: ConnectionMethodPreset.tcpClient,
+                    child: Text('TCP Client'),
+                  ),
                   DropdownMenuItem(
-                      value: ConnectionMethodPreset.udpClient,
-                      child: Text('UDP Unicast')),
+                    value: ConnectionMethodPreset.udpClient,
+                    child: Text('UDP Unicast'),
+                  ),
                   DropdownMenuItem(
-                      value: ConnectionMethodPreset.udpMulticast,
-                      child: Text('UDP Multicast')),
+                    value: ConnectionMethodPreset.udpMulticast,
+                    child: Text('UDP Multicast'),
+                  ),
                   DropdownMenuItem(
-                      value: ConnectionMethodPreset.udpBroadcast,
-                      child: Text('UDP Broadcast')),
+                    value: ConnectionMethodPreset.udpBroadcast,
+                    child: Text('UDP Broadcast'),
+                  ),
                   DropdownMenuItem(
-                      value: ConnectionMethodPreset.taipUdp,
-                      child: Text('TAIP UDP')),
+                    value: ConnectionMethodPreset.taipUdp,
+                    child: Text('TAIP UDP'),
+                  ),
                   DropdownMenuItem(
-                      value: ConnectionMethodPreset.webSocket,
-                      child: Text('WebSocket')),
+                    value: ConnectionMethodPreset.webSocket,
+                    child: Text('WebSocket'),
+                  ),
                 ],
                 onChanged: (v) => setState(() => _methodIndex = v!),
               ),
@@ -347,7 +375,8 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                 TextFormField(
                   controller: _socketPortCtrl,
                   decoration: const InputDecoration(
-                      labelText: 'Listening Port'),
+                    labelText: 'Listening Port',
+                  ),
                   keyboardType: TextInputType.number,
                   validator: (v) => validatePort(v),
                 ),
@@ -355,7 +384,8 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                 TextFormField(
                   controller: _multicastCtrl,
                   decoration: const InputDecoration(
-                      labelText: 'Multicast Group'),
+                    labelText: 'Multicast Group',
+                  ),
                   validator: validateMulticastAddress,
                 ),
               if (isWebSocket)
@@ -382,8 +412,7 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                 ],
                 const SizedBox(height: 12),
                 TextFormField(
-                  controller:
-                      isWebSocket ? _websocketPortCtrl : _portCtrl,
+                  controller: isWebSocket ? _websocketPortCtrl : _portCtrl,
                   decoration: InputDecoration(
                     labelText: isWebSocket ? 'WebSocket Port' : 'Target Port',
                   ),
@@ -395,8 +424,9 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _taipIdCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'TAIP Device ID'),
+                  decoration: const InputDecoration(
+                    labelText: 'TAIP Device ID',
+                  ),
                   validator: validateTaipDeviceId,
                 ),
               ],
@@ -406,8 +436,9 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
         FilledButton(onPressed: _save, child: const Text('Save')),
       ],
     );

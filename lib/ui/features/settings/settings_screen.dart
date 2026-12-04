@@ -54,13 +54,15 @@ class SettingsScreen extends ConsumerWidget {
                 ? _NmeaSection(
                     key: const ValueKey('nmea'),
                     settings: settings,
-                    notifier: notifier)
+                    notifier: notifier,
+                  )
                 : settings.protocolIndex == ProtocolPreset.taip
-                    ? _TaipSection(
-                        key: const ValueKey('taip'),
-                        settings: settings,
-                        notifier: notifier)
-                    : const SizedBox.shrink(key: ValueKey('none')),
+                ? _TaipSection(
+                    key: const ValueKey('taip'),
+                    settings: settings,
+                    notifier: notifier,
+                  )
+                : const SizedBox.shrink(key: ValueKey('none')),
           ),
           const SizedBox(height: 12),
           _ConnectionSection(settings: settings, notifier: notifier),
@@ -80,14 +82,17 @@ class SettingsScreen extends ConsumerWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Reset all settings?'),
         content: const Text(
-            'All settings will be returned to their defaults. This cannot be undone.'),
+          'All settings will be returned to their defaults. This cannot be undone.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Reset')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
         ],
       ),
     );
@@ -108,95 +113,156 @@ class _GeneralSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: ExpansionTile(
-        title: const Text('General',
-            style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text(
+          'General',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
         initiallyExpanded: true,
         children: [
           _DropdownRow<int>(
             label: 'GPS Accuracy',
             value: settings.accuracyIndex,
             items: const [
-              DropdownMenuItem(value: GpsAccuracyPreset.best, child: Text('Very Best')),
-              DropdownMenuItem(value: GpsAccuracyPreset.good, child: Text('Pretty Good')),
-              DropdownMenuItem(value: GpsAccuracyPreset.moderate, child: Text('Moderate')),
-              DropdownMenuItem(value: GpsAccuracyPreset.lazy, child: Text('Lazy')),
+              DropdownMenuItem(
+                value: GpsAccuracyPreset.best,
+                child: Text('Very Best'),
+              ),
+              DropdownMenuItem(
+                value: GpsAccuracyPreset.good,
+                child: Text('Pretty Good'),
+              ),
+              DropdownMenuItem(
+                value: GpsAccuracyPreset.moderate,
+                child: Text('Moderate'),
+              ),
+              DropdownMenuItem(
+                value: GpsAccuracyPreset.lazy,
+                child: Text('Lazy'),
+              ),
             ],
             onChanged: (v) => notifier.updateSingle(
-                (s) => s.copyWith(accuracyIndex: v ?? s.accuracyIndex)),
+              (s) => s.copyWith(accuracyIndex: v ?? s.accuracyIndex),
+            ),
           ),
           _DropdownRow<int>(
             label: 'Update Frequency',
             value: settings.frequencyIndex,
             items: const [
-              DropdownMenuItem(value: TransmissionFrequencyPreset.noDelay, child: Text('No Delay')),
-              DropdownMenuItem(value: TransmissionFrequencyPreset.oneSecond, child: Text('1 second')),
-              DropdownMenuItem(value: TransmissionFrequencyPreset.fiveSeconds, child: Text('5 seconds')),
-              DropdownMenuItem(value: TransmissionFrequencyPreset.thirtySeconds, child: Text('30 seconds')),
-              DropdownMenuItem(value: TransmissionFrequencyPreset.sixtySeconds, child: Text('1 minute')),
-              DropdownMenuItem(value: TransmissionFrequencyPreset.fiveMinutes, child: Text('5 minutes')),
-              DropdownMenuItem(value: TransmissionFrequencyPreset.thirtyMinutes, child: Text('30 minutes')),
-              DropdownMenuItem(value: TransmissionFrequencyPreset.oneHour, child: Text('1 hour')),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.noDelay,
+                child: Text('No Delay'),
+              ),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.oneSecond,
+                child: Text('1 second'),
+              ),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.fiveSeconds,
+                child: Text('5 seconds'),
+              ),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.thirtySeconds,
+                child: Text('30 seconds'),
+              ),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.sixtySeconds,
+                child: Text('1 minute'),
+              ),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.fiveMinutes,
+                child: Text('5 minutes'),
+              ),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.thirtyMinutes,
+                child: Text('30 minutes'),
+              ),
+              DropdownMenuItem(
+                value: TransmissionFrequencyPreset.oneHour,
+                child: Text('1 hour'),
+              ),
             ],
             onChanged: (v) => notifier.updateSingle(
-                (s) => s.copyWith(frequencyIndex: v ?? s.frequencyIndex)),
+              (s) => s.copyWith(frequencyIndex: v ?? s.frequencyIndex),
+            ),
           ),
           _DropdownRow<int>(
             label: 'Protocol',
             value: settings.protocolIndex,
             items: const [
-              DropdownMenuItem(value: ProtocolPreset.nmea, child: Text('NMEA 0183')),
+              DropdownMenuItem(
+                value: ProtocolPreset.nmea,
+                child: Text('NMEA 0183'),
+              ),
               DropdownMenuItem(value: ProtocolPreset.taip, child: Text('TAIP')),
             ],
             onChanged: (v) => notifier.updateSingle(
-                (s) => s.copyWith(protocolIndex: v ?? s.protocolIndex)),
+              (s) => s.copyWith(protocolIndex: v ?? s.protocolIndex),
+            ),
           ),
           _DropdownRow<int>(
             label: 'Speed Unit',
             value: settings.speedUnitIndex,
             items: const [
-              DropdownMenuItem(value: SpeedUnitPreset.knots, child: Text('Knots')),
+              DropdownMenuItem(
+                value: SpeedUnitPreset.knots,
+                child: Text('Knots'),
+              ),
               DropdownMenuItem(value: SpeedUnitPreset.kmh, child: Text('km/h')),
               DropdownMenuItem(value: SpeedUnitPreset.mph, child: Text('mph')),
               DropdownMenuItem(value: SpeedUnitPreset.ms, child: Text('m/s')),
             ],
             onChanged: (v) => notifier.updateSingle(
-                (s) => s.copyWith(speedUnitIndex: v ?? s.speedUnitIndex)),
+              (s) => s.copyWith(speedUnitIndex: v ?? s.speedUnitIndex),
+            ),
           ),
           const Divider(),
           _SwitchRow(
-            label: 'Operate in Background',
+            label: 'Keep Updating in Background',
             value: settings.operateInBackground,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(operateInBackground: v)),
+            onChanged: (v) => notifier.updateSingle(
+              (s) => s.copyWith(operateInBackground: v),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Uses a foreground service on Android and the background '
+              'location indicator on iOS. A force-quit app cannot continue; '
+              'the operating system stops it.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
           _SwitchRow(
             label: 'Bundle into 1 Transmission',
             value: settings.sendInOneTransmission,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(sendInOneTransmission: v)),
+            onChanged: (v) => notifier.updateSingle(
+              (s) => s.copyWith(sendInOneTransmission: v),
+            ),
           ),
           _SwitchRow(
             label: 'High Contrast',
             value: settings.highContrast,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(highContrast: v)),
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(highContrast: v)),
           ),
           _SwitchRow(
             label: 'True North (not Magnetic)',
             value: settings.trueNorth,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(trueNorth: v)),
-          ),
-          _SwitchRow(
-            label: 'Operate When Terminated',
-            value: settings.operateWhenTerminated,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(operateWhenTerminated: v)),
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(trueNorth: v)),
           ),
           _SwitchRow(
             label: 'Display Decimal Minutes',
             value: settings.displayDecimalMinutes,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(displayDecimalMinutes: v)),
+            onChanged: (v) => notifier.updateSingle(
+              (s) => s.copyWith(displayDecimalMinutes: v),
+            ),
           ),
           _SwitchRow(
             label: 'Disable When Static',
             value: settings.disableWhenStatic,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(disableWhenStatic: v)),
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(disableWhenStatic: v)),
           ),
           AnimatedSwitcher(
             duration: Durations.short4,
@@ -205,7 +271,8 @@ class _GeneralSection extends StatelessWidget {
                     key: const ValueKey('static-slider'),
                     value: settings.staticThresholdMeters,
                     onChanged: (v) => notifier.updateSingle(
-                        (s) => s.copyWith(staticThresholdMeters: v)),
+                      (s) => s.copyWith(staticThresholdMeters: v),
+                    ),
                   )
                 : const SizedBox.shrink(key: ValueKey('static-slider-hidden')),
           ),
@@ -220,7 +287,11 @@ class _GeneralSection extends StatelessWidget {
 class _StaticThresholdSlider extends StatelessWidget {
   final double value;
   final ValueChanged<double> onChanged;
-  const _StaticThresholdSlider({super.key, required this.value, required this.onChanged});
+  const _StaticThresholdSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -232,10 +303,14 @@ class _StaticThresholdSlider extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Static Threshold',
-                  style: TextStyle(fontSize: 14)),
-              Text('${value.toStringAsFixed(1)} m',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+              const Text('Static Threshold', style: TextStyle(fontSize: 14)),
+              Text(
+                '${value.toStringAsFixed(1)} m',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ],
           ),
           Slider(
@@ -257,37 +332,87 @@ class _StaticThresholdSlider extends StatelessWidget {
 class _NmeaSection extends StatelessWidget {
   final AppSettings settings;
   final AppSettingsNotifier notifier;
-  const _NmeaSection({super.key, required this.settings, required this.notifier});
+  const _NmeaSection({
+    super.key,
+    required this.settings,
+    required this.notifier,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Card(
       child: ExpansionTile(
-        title: const Text('NMEA Messages',
-            style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text(
+          'NMEA Messages',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
         children: [
-          _SwitchRow(label: 'GGA  (Fix data)', value: settings.ggaEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(ggaEnabled: v))),
-          _SwitchRow(label: 'GLL  (Lat/Lon)', value: settings.gllEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(gllEnabled: v))),
-          _SwitchRow(label: 'GSA  (DOP + Sats)', value: settings.gsaEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(gsaEnabled: v))),
-          _SwitchRow(label: 'HDG  (Mag heading)', value: settings.hdgEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(hdgEnabled: v))),
-          _SwitchRow(label: 'HDM  (Mag heading simple)', value: settings.hdmEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(hdmEnabled: v))),
-          _SwitchRow(label: 'HDT  (True heading)', value: settings.hdtEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(hdtEnabled: v))),
-          _SwitchRow(label: 'RMC  (Recommended minimum)', value: settings.rmcEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(rmcEnabled: v))),
-          _SwitchRow(label: 'VTG  (Speed/Track)', value: settings.vtgEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(vtgEnabled: v))),
-          _SwitchRow(label: 'ZDA  (Date/Time)', value: settings.zdaEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(zdaEnabled: v))),
-          _SwitchRow(label: 'PASHR  (Ashtech attitude)', value: settings.pashrEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(pashrEnabled: v))),
-          _SwitchRow(label: 'GPTXT  (Custom text)', value: settings.gptxtEnabled,
-              onChanged: (v) => notifier.updateSingle((s) => s.copyWith(gptxtEnabled: v))),
+          _SwitchRow(
+            label: 'GGA  (Fix data)',
+            value: settings.ggaEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(ggaEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'GLL  (Lat/Lon)',
+            value: settings.gllEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(gllEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'GSA  (DOP + Sats)',
+            value: settings.gsaEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(gsaEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'HDG  (Mag heading)',
+            value: settings.hdgEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(hdgEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'HDM  (Mag heading simple)',
+            value: settings.hdmEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(hdmEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'HDT  (True heading)',
+            value: settings.hdtEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(hdtEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'RMC  (Recommended minimum)',
+            value: settings.rmcEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(rmcEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'VTG  (Speed/Track)',
+            value: settings.vtgEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(vtgEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'ZDA  (Date/Time)',
+            value: settings.zdaEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(zdaEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'PASHR  (Ashtech attitude)',
+            value: settings.pashrEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(pashrEnabled: v)),
+          ),
+          _SwitchRow(
+            label: 'GPTXT  (Custom text)',
+            value: settings.gptxtEnabled,
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(gptxtEnabled: v)),
+          ),
           AnimatedSwitcher(
             duration: Durations.short4,
             child: settings.gptxtEnabled
@@ -296,7 +421,8 @@ class _NmeaSection extends StatelessWidget {
                     label: 'GPTXT Text',
                     value: settings.customGptxt ?? '',
                     onChanged: (v) => notifier.updateSingle(
-                        (s) => s.copyWith(customGptxt: v.isEmpty ? null : v)),
+                      (s) => s.copyWith(customGptxt: v.isEmpty ? null : v),
+                    ),
                   )
                 : const SizedBox.shrink(key: ValueKey('gptxt-hidden')),
           ),
@@ -311,24 +437,32 @@ class _NmeaSection extends StatelessWidget {
 class _TaipSection extends StatelessWidget {
   final AppSettings settings;
   final AppSettingsNotifier notifier;
-  const _TaipSection({super.key, required this.settings, required this.notifier});
+  const _TaipSection({
+    super.key,
+    required this.settings,
+    required this.notifier,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Card(
       child: ExpansionTile(
-        title: const Text('TAIP Messages',
-            style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text(
+          'TAIP Messages',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
         children: [
           _SwitchRow(
             label: 'PV  (Position/Velocity)',
             value: settings.taipPvEnabled,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(taipPvEnabled: v)),
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(taipPvEnabled: v)),
           ),
           _SwitchRow(
             label: 'AL  (Altitude)',
             value: settings.taipAlEnabled,
-            onChanged: (v) => notifier.updateSingle((s) => s.copyWith(taipAlEnabled: v)),
+            onChanged: (v) =>
+                notifier.updateSingle((s) => s.copyWith(taipAlEnabled: v)),
           ),
           _ValidatedTextFieldRow(
             label: 'Device ID',
@@ -357,7 +491,8 @@ class _ConnectionSection extends StatelessWidget {
     final isMulticast = method == ConnectionMethodPreset.udpMulticast;
     final isWebSocket = method == ConnectionMethodPreset.webSocket;
     final isBroadcast = method == ConnectionMethodPreset.udpBroadcast;
-    final needsHost = method == ConnectionMethodPreset.tcpClient ||
+    final needsHost =
+        method == ConnectionMethodPreset.tcpClient ||
         method == ConnectionMethodPreset.udpClient ||
         method == ConnectionMethodPreset.taipUdp ||
         isBroadcast ||
@@ -366,25 +501,36 @@ class _ConnectionSection extends StatelessWidget {
 
     return Card(
       child: ExpansionTile(
-        title: const Text('Connection',
-            style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text(
+          'Connection',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
         children: [
-          for (final entry in const [
-            (ConnectionMethodPreset.socket, 'Socket (TCP Server)'),
-            (ConnectionMethodPreset.tcpClient, 'TCP Client'),
-            (ConnectionMethodPreset.udpClient, 'UDP Unicast'),
-            (ConnectionMethodPreset.udpMulticast, 'UDP Multicast'),
-            (ConnectionMethodPreset.udpBroadcast, 'UDP Broadcast'),
-            (ConnectionMethodPreset.taipUdp, 'TAIP UDP'),
-            (ConnectionMethodPreset.webSocket, 'WebSocket'),
-          ])
-            _RadioRow<int>(
-              label: entry.$2,
-              value: entry.$1,
-              groupValue: method,
-              onChanged: (v) => notifier.updateSingle(
-                  (s) => s.copyWith(connectionMethodIndex: v)),
+          RadioGroup<int>(
+            groupValue: method,
+            onChanged: (v) {
+              if (v == null) return;
+              HapticFeedback.lightImpact();
+              notifier.updateSingle(
+                (s) => s.copyWith(connectionMethodIndex: v),
+              );
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in const [
+                  (ConnectionMethodPreset.socket, 'Socket (TCP Server)'),
+                  (ConnectionMethodPreset.tcpClient, 'TCP Client'),
+                  (ConnectionMethodPreset.udpClient, 'UDP Unicast'),
+                  (ConnectionMethodPreset.udpMulticast, 'UDP Multicast'),
+                  (ConnectionMethodPreset.udpBroadcast, 'UDP Broadcast'),
+                  (ConnectionMethodPreset.taipUdp, 'TAIP UDP'),
+                  (ConnectionMethodPreset.webSocket, 'WebSocket'),
+                ])
+                  _RadioRow<int>(label: entry.$2, value: entry.$1),
+              ],
             ),
+          ),
           const Divider(),
           if (isSocket)
             _ValidatedNumberFieldRow(
@@ -403,7 +549,8 @@ class _ConnectionSection extends StatelessWidget {
               hint: '239.255.255.250',
               validator: validateMulticastAddress,
               onChanged: (v) => notifier.updateSingle(
-                  (s) => s.copyWith(multicastGroupAddress: v)),
+                (s) => s.copyWith(multicastGroupAddress: v),
+              ),
             ),
           if (needsHost)
             _ValidatedTextFieldRow(
@@ -434,7 +581,8 @@ class _ConnectionSection extends StatelessWidget {
               hint: 'ws://192.168.1.100:8080',
               validator: validateWebSocketUrl,
               onChanged: (v) => notifier.updateSingle(
-                  (s) => s.copyWith(websocketUrl: v.isEmpty ? null : v)),
+                (s) => s.copyWith(websocketUrl: v.isEmpty ? null : v),
+              ),
             ),
             _ValidatedNumberFieldRow(
               key: const ValueKey('ws-port'),
@@ -463,8 +611,10 @@ class _NetworkSection extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: ExpansionTile(
-        title: const Text('Network',
-            style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text(
+          'Network',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -475,18 +625,25 @@ class _NetworkSection extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
           ),
-          for (final entry in const [
-            (NetworkPreset.wifi, 'Wi-Fi'),
-            (NetworkPreset.cellular, 'Cellular'),
-            (NetworkPreset.hotspot, 'Hotspot'),
-          ])
-            _RadioRow<int>(
-              label: entry.$2,
-              value: entry.$1,
-              groupValue: settings.networkIndex.clamp(0, 2),
-              onChanged: (v) =>
-                  notifier.updateSingle((s) => s.copyWith(networkIndex: v)),
+          RadioGroup<int>(
+            groupValue: settings.networkIndex.clamp(0, 2),
+            onChanged: (v) {
+              if (v == null) return;
+              HapticFeedback.lightImpact();
+              notifier.updateSingle((s) => s.copyWith(networkIndex: v));
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in const [
+                  (NetworkPreset.wifi, 'Wi-Fi'),
+                  (NetworkPreset.cellular, 'Cellular'),
+                  (NetworkPreset.hotspot, 'Hotspot'),
+                ])
+                  _RadioRow<int>(label: entry.$2, value: entry.$1),
+              ],
             ),
+          ),
           const Divider(),
           ListTile(
             dense: true,
@@ -515,11 +672,11 @@ class _SecuritySection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: ExpansionTile(
-        title: const Text('Security',
-            style: TextStyle(fontWeight: FontWeight.w600)),
-        children: [
-          _PasswordSettingRow(settings: settings, notifier: notifier),
-        ],
+        title: const Text(
+          'Security',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        children: [_PasswordSettingRow(settings: settings, notifier: notifier)],
       ),
     );
   }
@@ -547,19 +704,17 @@ class _PasswordSettingRowState extends State<_PasswordSettingRow> {
   void _save() {
     final raw = _controller.text.trim();
     if (raw.isEmpty) {
-      widget.notifier
-          .updateSingle((s) => s.copyWith(passwordHash: null));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password lock removed')),
-      );
+      widget.notifier.updateSingle((s) => s.copyWith(passwordHash: null));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Password lock removed')));
     } else {
       final hash = hashPassword(raw);
-      widget.notifier
-          .updateSingle((s) => s.copyWith(passwordHash: hash));
+      widget.notifier.updateSingle((s) => s.copyWith(passwordHash: hash));
       _controller.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password lock set')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Password lock set')));
     }
   }
 
@@ -573,16 +728,22 @@ class _PasswordSettingRowState extends State<_PasswordSettingRow> {
         children: [
           Row(
             children: [
-              Icon(isLocked ? Icons.lock : Icons.lock_open,
-                  size: 16, color: Colors.grey),
+              Icon(
+                isLocked ? Icons.lock : Icons.lock_open,
+                size: 16,
+                color: Colors.grey,
+              ),
               const SizedBox(width: 8),
-              Text(isLocked ? 'Settings locked' : 'Settings unlocked',
-                  style: const TextStyle(fontSize: 14)),
+              Text(
+                isLocked ? 'Settings locked' : 'Settings unlocked',
+                style: const TextStyle(fontSize: 14),
+              ),
               const Spacer(),
               if (isLocked)
                 TextButton(
                   onPressed: () => widget.notifier.updateSingle(
-                      (s) => s.copyWith(passwordHash: null)),
+                    (s) => s.copyWith(passwordHash: null),
+                  ),
                   child: const Text('Remove Lock'),
                 ),
             ],
@@ -597,9 +758,13 @@ class _PasswordSettingRowState extends State<_PasswordSettingRow> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: isLocked ? 'Change password' : 'Set password',
-                    hintText: isLocked ? 'Enter new password' : 'Enter password',
+                    hintText: isLocked
+                        ? 'Enter new password'
+                        : 'Enter password',
                     suffixIcon: IconButton(
-                      icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                      icon: Icon(
+                        _obscure ? Icons.visibility : Icons.visibility_off,
+                      ),
                       onPressed: () => setState(() => _obscure = !_obscure),
                     ),
                   ),
@@ -621,7 +786,11 @@ class _SwitchRow extends StatelessWidget {
   final String label;
   final bool value;
   final ValueChanged<bool> onChanged;
-  const _SwitchRow({super.key, required this.label, required this.value, required this.onChanged});
+  const _SwitchRow({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -643,7 +812,12 @@ class _DropdownRow<T> extends StatelessWidget {
   final T value;
   final List<DropdownMenuItem<T>> items;
   final ValueChanged<T?> onChanged;
-  const _DropdownRow({required this.label, required this.value, required this.items, required this.onChanged});
+  const _DropdownRow({
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -671,22 +845,13 @@ class _DropdownRow<T> extends StatelessWidget {
 class _RadioRow<T> extends StatelessWidget {
   final String label;
   final T value;
-  final T groupValue;
-  final ValueChanged<T> onChanged;
-  const _RadioRow({super.key, required this.label, required this.value, required this.groupValue, required this.onChanged});
+  const _RadioRow({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
     return RadioListTile<T>(
       title: Text(label),
       value: value,
-      groupValue: groupValue,
-      onChanged: (v) {
-        if (v != null) {
-          HapticFeedback.lightImpact();
-          onChanged(v);
-        }
-      },
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
     );
@@ -714,8 +879,7 @@ class _ValidatedTextFieldRow extends StatefulWidget {
   });
 
   @override
-  State<_ValidatedTextFieldRow> createState() =>
-      _ValidatedTextFieldRowState();
+  State<_ValidatedTextFieldRow> createState() => _ValidatedTextFieldRowState();
 }
 
 class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
@@ -782,8 +946,10 @@ class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
                 isDense: true,
                 hintText: widget.hint,
                 errorText: _error,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 8,
+                ),
               ),
               textInputAction: TextInputAction.done,
               onChanged: (v) {
@@ -883,8 +1049,10 @@ class _ValidatedNumberFieldRowState extends State<_ValidatedNumberFieldRow> {
               decoration: InputDecoration(
                 isDense: true,
                 errorText: _error,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 8,
+                ),
               ),
               textInputAction: TextInputAction.done,
               onChanged: (v) {
@@ -969,8 +1137,10 @@ class _TextFieldRowState extends State<_TextFieldRow> {
               textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
                 isDense: true,
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 8,
+                ),
               ),
               onSubmitted: (_) => _commit(),
             ),

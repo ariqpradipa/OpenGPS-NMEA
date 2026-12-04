@@ -54,10 +54,7 @@ void main() {
     });
 
     test('rejects non-ASCII payloads', () {
-      expect(
-        () => buildNmeaSentence('GP', 'TXT', 'café'),
-        throwsArgumentError,
-      );
+      expect(() => buildNmeaSentence('GP', 'TXT', 'café'), throwsArgumentError);
     });
 
     test('rejects sentences longer than the 82 character limit', () {
@@ -84,10 +81,7 @@ void main() {
     test('truncates to the maximum GPTXT payload', () {
       final sanitized = sanitizeNmeaText('a' * 200);
       expect(sanitized.length, nmeaMaxGptxtTextLength);
-      expect(
-        nmeaMaxGptxtTextLength,
-        lessThanOrEqualTo(nmeaMaxSentenceLength),
-      );
+      expect(nmeaMaxGptxtTextLength, lessThanOrEqualTo(nmeaMaxSentenceLength));
     });
 
     test('trims surrounding whitespace', () {

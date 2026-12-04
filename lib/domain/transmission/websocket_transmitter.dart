@@ -105,11 +105,11 @@ class WebSocketTransmitter extends BaseTransmitter {
     if (_intentionalStop || _currentSettings == null) return;
 
     _reconnectTimer?.cancel();
-    final delayMs = _initialReconnectDelay.inMilliseconds *
+    final delayMs =
+        _initialReconnectDelay.inMilliseconds *
         (1 << _reconnectAttempts.clamp(0, 5));
     final delay = Duration(milliseconds: delayMs);
-    final cappedDelay =
-        delay > _maxReconnectDelay ? _maxReconnectDelay : delay;
+    final cappedDelay = delay > _maxReconnectDelay ? _maxReconnectDelay : delay;
 
     _reconnectTimer = Timer(cappedDelay, () {
       if (_intentionalStop ||

@@ -8,29 +8,29 @@ import 'package:opengps_nmea/domain/protocols/nmea/nmea_builder.dart';
 
 /// 48°25.9572′N, 017°00.2700′E, alt 159.4 m, speed 5.14444 m/s, course 84.4°.
 GpsPosition _referencePosition() => GpsPosition(
-      latitude: 48.43262,
-      longitude: 17.00450,
-      altitude: 159.4,
-      speed: 5.14444,
-      heading: 84.4,
-      timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
-      hasFix: true,
-    );
+  latitude: 48.43262,
+  longitude: 17.00450,
+  altitude: 159.4,
+  speed: 5.14444,
+  heading: 84.4,
+  timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
+  hasFix: true,
+);
 
 AppSettings _allEnabled() => AppSettings.defaults().copyWith(
-      ggaEnabled: true,
-      gllEnabled: true,
-      gsaEnabled: true,
-      hdgEnabled: true,
-      hdmEnabled: true,
-      hdtEnabled: true,
-      rmcEnabled: true,
-      vtgEnabled: true,
-      zdaEnabled: true,
-      pashrEnabled: true,
-      gptxtEnabled: true,
-      customGptxt: 'Hello',
-    );
+  ggaEnabled: true,
+  gllEnabled: true,
+  gsaEnabled: true,
+  hdgEnabled: true,
+  hdmEnabled: true,
+  hdtEnabled: true,
+  rmcEnabled: true,
+  vtgEnabled: true,
+  zdaEnabled: true,
+  pashrEnabled: true,
+  gptxtEnabled: true,
+  customGptxt: 'Hello',
+);
 
 /// Strip the framing so the body can be asserted independently.
 String _body(String sentence) {
@@ -65,8 +65,10 @@ void main() {
 
     test('emits UTC time regardless of the DateTime timezone', () {
       final utc = DateTime.utc(2024, 6, 15, 23, 30, 5);
-      final result =
-          builder.buildGga(_referencePosition().copyWith(timestamp: utc.toLocal()), _allEnabled());
+      final result = builder.buildGga(
+        _referencePosition().copyWith(timestamp: utc.toLocal()),
+        _allEnabled(),
+      );
       expect(_body(result), contains(',233005.000,'));
     });
 
@@ -87,16 +89,16 @@ void main() {
   group('buildGll', () {
     test('produces the reference body', () {
       final result = builder.buildGll(_referencePosition(), _allEnabled());
-      expect(
-        _body(result),
-        'GPGLL,4825.9572,N,01700.2700,E,115922.000,A,A',
-      );
+      expect(_body(result), 'GPGLL,4825.9572,N,01700.2700,E,115922.000,A,A');
       _expectValidChecksum(result);
     });
 
     test('returns empty when no fix', () {
       expect(
-        builder.buildGll(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        builder.buildGll(
+          _referencePosition().copyWith(hasFix: false),
+          _allEnabled(),
+        ),
         '',
       );
     });
@@ -114,7 +116,10 @@ void main() {
 
     test('is suppressed when there is no fix', () {
       expect(
-        builder.buildGsa(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        builder.buildGsa(
+          _referencePosition().copyWith(hasFix: false),
+          _allEnabled(),
+        ),
         '',
       );
     });
@@ -198,7 +203,10 @@ void main() {
 
     test('returns empty when no fix', () {
       expect(
-        builder.buildRmc(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        builder.buildRmc(
+          _referencePosition().copyWith(hasFix: false),
+          _allEnabled(),
+        ),
         '',
       );
     });
@@ -221,7 +229,10 @@ void main() {
 
     test('returns empty when no fix', () {
       expect(
-        builder.buildVtg(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        builder.buildVtg(
+          _referencePosition().copyWith(hasFix: false),
+          _allEnabled(),
+        ),
         '',
       );
     });
@@ -286,7 +297,9 @@ void main() {
 
   group('buildGptxt', () {
     test('produces the sentence for safe text', () {
-      final result = builder.buildGptxt(_allEnabled().copyWith(customGptxt: 'Hello'));
+      final result = builder.buildGptxt(
+        _allEnabled().copyWith(customGptxt: 'Hello'),
+      );
       expect(_body(result), 'GPTXT,01,01,02,Hello');
       _expectValidChecksum(result);
     });
@@ -311,7 +324,10 @@ void main() {
     test('returns empty when there is no usable text', () {
       expect(builder.buildGptxt(_allEnabled().copyWith(customGptxt: null)), '');
       expect(builder.buildGptxt(_allEnabled().copyWith(customGptxt: '')), '');
-      expect(builder.buildGptxt(_allEnabled().copyWith(customGptxt: '   ')), '');
+      expect(
+        builder.buildGptxt(_allEnabled().copyWith(customGptxt: '   ')),
+        '',
+      );
     });
   });
 
@@ -328,8 +344,10 @@ void main() {
     });
 
     test('every sentence is individually framed and checksum-valid', () {
-      final results =
-          builder.buildAllEnabled(_referencePosition(), _allEnabled());
+      final results = builder.buildAllEnabled(
+        _referencePosition(),
+        _allEnabled(),
+      );
       expect(results, hasLength(11));
       for (final sentence in results) {
         expect(sentence, startsWith(r'$'));
@@ -350,8 +368,11 @@ void main() {
 
       final bundle = results.single;
       expect(bundle, endsWith('\r\n'));
-      expect('\r\n'.allMatches(bundle), hasLength(2),
-          reason: 'each logical sentence must keep its own terminator');
+      expect(
+        '\r\n'.allMatches(bundle),
+        hasLength(2),
+        reason: 'each logical sentence must keep its own terminator',
+      );
 
       final frames = bundle.split('\r\n')..removeLast();
       expect(frames, hasLength(2));

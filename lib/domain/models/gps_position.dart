@@ -31,16 +31,14 @@ abstract class GpsPosition with _$GpsPosition {
 /// policy here means the UI and any future heartbeat logic agree on it.
 extension GpsPositionFreshness on GpsPosition {
   /// How old this observation is relative to [now].
-  Duration age({DateTime? now}) => (now ?? DateTime.now()).difference(timestamp);
+  Duration age({DateTime? now}) =>
+      (now ?? DateTime.now()).difference(timestamp);
 
   /// Whether the observation is older than [maxAge].
   ///
   /// Timestamps in the future (clock skew) are treated as fresh rather than
   /// stale, because the sample itself is usable.
-  bool isStale({
-    Duration maxAge = const Duration(seconds: 15),
-    DateTime? now,
-  }) {
+  bool isStale({Duration maxAge = const Duration(seconds: 15), DateTime? now}) {
     return age(now: now) > maxAge;
   }
 }

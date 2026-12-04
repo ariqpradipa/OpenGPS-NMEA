@@ -25,11 +25,17 @@ Widget _wrap(
     routes: [
       GoRoute(path: '/', builder: (_, _) => child),
       GoRoute(
-          path: '/settings',
-          builder: (_, _) => const Scaffold(body: Text('Settings'))),
-      GoRoute(path: '/log', builder: (_, _) => const Scaffold(body: Text('Log'))),
+        path: '/settings',
+        builder: (_, _) => const Scaffold(body: Text('Settings')),
+      ),
       GoRoute(
-          path: '/lock', builder: (_, _) => const Scaffold(body: Text('Lock'))),
+        path: '/log',
+        builder: (_, _) => const Scaffold(body: Text('Log')),
+      ),
+      GoRoute(
+        path: '/lock',
+        builder: (_, _) => const Scaffold(body: Text('Lock')),
+      ),
     ],
   );
 
@@ -54,19 +60,24 @@ Future<void> _pumpMain(
   Stream<GpsPosition> locationStream = const Stream<GpsPosition>.empty(),
   SettingsLoadState loadState = SettingsLoadState.ready,
 }) async {
-  await tester.pumpWidget(_wrap(
-    const MainScreen(),
-    locationStream: locationStream,
-    loadState: loadState,
-    overrides: [
-      lastKnownPositionProvider.overrideWithValue(position),
-      networkInfoProvider.overrideWith(
-          (ref) async => const NetworkInfo(isHotspotActive: false)),
-      appSettingsProvider.overrideWith(
+  await tester.pumpWidget(
+    _wrap(
+      const MainScreen(),
+      locationStream: locationStream,
+      loadState: loadState,
+      overrides: [
+        lastKnownPositionProvider.overrideWithValue(position),
+        networkInfoProvider.overrideWith(
+          (ref) async => const NetworkInfo(isHotspotActive: false),
+        ),
+        appSettingsProvider.overrideWith(
           () => _FakeSettingsNotifier(
-              AppSettings.defaults().copyWith(passwordHash: passwordHash))),
-    ],
-  ));
+            AppSettings.defaults().copyWith(passwordHash: passwordHash),
+          ),
+        ),
+      ],
+    ),
+  );
   await tester.pump();
   await tester.pump();
 }
@@ -75,18 +86,17 @@ GpsPosition _validPos({
   DateTime? timestamp,
   bool isMocked = false,
   bool hasFix = true,
-}) =>
-    GpsPosition(
-      latitude: 48.43262,
-      longitude: 17.0045,
-      altitude: 100.0,
-      speed: 5.0,
-      heading: 90.0,
-      accuracy: 5.0,
-      timestamp: timestamp ?? DateTime.now(),
-      hasFix: hasFix,
-      isMocked: isMocked,
-    );
+}) => GpsPosition(
+  latitude: 48.43262,
+  longitude: 17.0045,
+  altitude: 100.0,
+  speed: 5.0,
+  heading: 90.0,
+  accuracy: 5.0,
+  timestamp: timestamp ?? DateTime.now(),
+  hasFix: hasFix,
+  isMocked: isMocked,
+);
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -102,8 +112,9 @@ void main() {
       expect(find.text('No Fix'), findsOneWidget);
     });
 
-    testWidgets('shows coordinates when a position is available',
-        (tester) async {
+    testWidgets('shows coordinates when a position is available', (
+      tester,
+    ) async {
       await _pumpMain(tester, position: _validPos());
 
       expect(find.text('No Fix'), findsNothing);
@@ -111,8 +122,9 @@ void main() {
       expect(find.text('Good'), findsOneWidget);
     });
 
-    testWidgets('marks an old position as stale instead of current',
-        (tester) async {
+    testWidgets('marks an old position as stale instead of current', (
+      tester,
+    ) async {
       await _pumpMain(
         tester,
         position: _validPos(
@@ -124,8 +136,9 @@ void main() {
       expect(find.textContaining('no longer current'), findsOneWidget);
     });
 
-    testWidgets('labels a position that is too inaccurate to publish',
-        (tester) async {
+    testWidgets('labels a position that is too inaccurate to publish', (
+      tester,
+    ) async {
       await _pumpMain(tester, position: _validPos(hasFix: false));
 
       expect(find.text('No fix'), findsOneWidget);
@@ -142,8 +155,9 @@ void main() {
       );
     });
 
-    testWidgets('explains a denied permission through the stream error',
-        (tester) async {
+    testWidgets('explains a denied permission through the stream error', (
+      tester,
+    ) async {
       await _pumpMain(
         tester,
         locationStream: Stream<GpsPosition>.error(
@@ -155,36 +169,45 @@ void main() {
     });
 
     testWidgets('shows a spinner while settings are loading', (tester) async {
-      await tester.pumpWidget(_wrap(
-        const MainScreen(),
-        loadState: SettingsLoadState.loading,
-        overrides: [
-          lastKnownPositionProvider.overrideWithValue(null),
-          networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false)),
-          appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults())),
-        ],
-      ));
+      await tester.pumpWidget(
+        _wrap(
+          const MainScreen(),
+          loadState: SettingsLoadState.loading,
+          overrides: [
+            lastKnownPositionProvider.overrideWithValue(null),
+            networkInfoProvider.overrideWith(
+              (ref) async => const NetworkInfo(isHotspotActive: false),
+            ),
+            appSettingsProvider.overrideWith(
+              () => _FakeSettingsNotifier(AppSettings.defaults()),
+            ),
+          ],
+        ),
+      );
       await tester.pump();
 
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(find.text('Status'), findsNothing);
     });
 
-    testWidgets('offers a retry when settings cannot be loaded',
-        (tester) async {
-      await tester.pumpWidget(_wrap(
-        const MainScreen(),
-        loadState: SettingsLoadState.failed,
-        overrides: [
-          lastKnownPositionProvider.overrideWithValue(null),
-          networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false)),
-          appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults())),
-        ],
-      ));
+    testWidgets('offers a retry when settings cannot be loaded', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          const MainScreen(),
+          loadState: SettingsLoadState.failed,
+          overrides: [
+            lastKnownPositionProvider.overrideWithValue(null),
+            networkInfoProvider.overrideWith(
+              (ref) async => const NetworkInfo(isHotspotActive: false),
+            ),
+            appSettingsProvider.overrideWith(
+              () => _FakeSettingsNotifier(AppSettings.defaults()),
+            ),
+          ],
+        ),
+      );
       await tester.pump();
       await tester.pump();
 
@@ -192,8 +215,9 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     });
 
-    testWidgets('opens settings directly when no password is configured',
-        (tester) async {
+    testWidgets('opens settings directly when no password is configured', (
+      tester,
+    ) async {
       await _pumpMain(tester);
 
       await tester.tap(find.byIcon(Icons.settings_outlined));
@@ -203,8 +227,9 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
     });
 
-    testWidgets('routes through the lock screen when a password is set',
-        (tester) async {
+    testWidgets('routes through the lock screen when a password is set', (
+      tester,
+    ) async {
       await _pumpMain(tester, passwordHash: 'abc123');
 
       await tester.tap(find.byIcon(Icons.settings_outlined));

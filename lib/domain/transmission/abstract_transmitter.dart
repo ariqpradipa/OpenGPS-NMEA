@@ -3,13 +3,7 @@ import 'dart:async';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 
 /// Transmission lifecycle state.
-enum TransmitterStatus {
-  idle,
-  connecting,
-  connected,
-  reconnecting,
-  error,
-}
+enum TransmitterStatus { idle, connecting, connected, reconnecting, error }
 
 /// What happened to a frame that was handed to a transport.
 ///

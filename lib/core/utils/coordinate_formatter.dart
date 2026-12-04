@@ -5,7 +5,9 @@ String decimalToDmsLatitude(double lat, int decimalPlaces) {
   final sec = (min - min.floor()) * 60;
   final dir = lat >= 0 ? 'N' : 'S';
   final minStr = min.floor().toString().padLeft(2, '0');
-  final secStr = sec.toStringAsFixed(decimalPlaces).padLeft(2 + decimalPlaces + 1, '0');
+  final secStr = sec
+      .toStringAsFixed(decimalPlaces)
+      .padLeft(2 + decimalPlaces + 1, '0');
   return '$deg° $minStr\' $secStr" $dir';
 }
 
@@ -16,7 +18,9 @@ String decimalToDmsLongitude(double lon, int decimalPlaces) {
   final sec = (min - min.floor()) * 60;
   final dir = lon >= 0 ? 'E' : 'W';
   final minStr = min.floor().toString().padLeft(2, '0');
-  final secStr = sec.toStringAsFixed(decimalPlaces).padLeft(2 + decimalPlaces + 1, '0');
+  final secStr = sec
+      .toStringAsFixed(decimalPlaces)
+      .padLeft(2 + decimalPlaces + 1, '0');
   return '$deg° $minStr\' $secStr" $dir';
 }
 

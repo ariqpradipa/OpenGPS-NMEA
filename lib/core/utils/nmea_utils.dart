@@ -58,7 +58,8 @@ String sanitizeNmeaText(
   for (final rune in input.runes) {
     if (written >= maxLength) break;
     final isPrintableAscii = rune >= 0x20 && rune <= 0x7E;
-    final isDelimiter = rune == 0x2C || // ,
+    final isDelimiter =
+        rune == 0x2C || // ,
         rune == 0x2A || // *
         rune == 0x24 || // $
         rune == 0x21 || // !

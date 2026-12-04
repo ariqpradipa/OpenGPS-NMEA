@@ -17,8 +17,9 @@ import '../services/location_service.dart';
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
-final settingsRepositoryProvider =
-    FutureProvider<SettingsRepository>((ref) async {
+final settingsRepositoryProvider = FutureProvider<SettingsRepository>((
+  ref,
+) async {
   return SettingsRepository.initialize();
 });
 
@@ -41,11 +42,13 @@ final settingsLoadStateProvider = Provider<SettingsLoadState>((ref) {
 
 /// True once the settings document has been read from storage.
 final settingsReadyProvider = Provider<bool>(
-    (ref) => ref.watch(settingsLoadStateProvider) == SettingsLoadState.ready);
+  (ref) => ref.watch(settingsLoadStateProvider) == SettingsLoadState.ready,
+);
 
 /// The settings document could not be read; the app runs on defaults.
-final settingsLoadErrorProvider =
-    Provider<Object?>((ref) => ref.watch(settingsRepositoryProvider).error);
+final settingsLoadErrorProvider = Provider<Object?>(
+  (ref) => ref.watch(settingsRepositoryProvider).error,
+);
 
 /// Last persistence failure, surfaced by the settings screen.
 class SettingsPersistenceErrorNotifier extends Notifier<String?> {
@@ -61,8 +64,8 @@ class SettingsPersistenceErrorNotifier extends Notifier<String?> {
 
 final settingsPersistenceErrorProvider =
     NotifierProvider<SettingsPersistenceErrorNotifier, String?>(
-  SettingsPersistenceErrorNotifier.new,
-);
+      SettingsPersistenceErrorNotifier.new,
+    );
 
 class AppSettingsNotifier extends Notifier<AppSettings> {
   /// Kept outside `state` because a rebuild triggered by the repository
@@ -126,8 +129,7 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   }
 }
 
-final appSettingsProvider =
-    NotifierProvider<AppSettingsNotifier, AppSettings>(
+final appSettingsProvider = NotifierProvider<AppSettingsNotifier, AppSettings>(
   AppSettingsNotifier.new,
 );
 
@@ -175,8 +177,8 @@ class ConnectionProfilesNotifier extends Notifier<List<ConnectionProfile>> {
 
 final connectionProfilesProvider =
     NotifierProvider<ConnectionProfilesNotifier, List<ConnectionProfile>>(
-  ConnectionProfilesNotifier.new,
-);
+      ConnectionProfilesNotifier.new,
+    );
 
 // ── GPS position stream ───────────────────────────────────────────────────────
 
@@ -188,18 +190,26 @@ final connectionProfilesProvider =
 /// distinguish "no permission" from "no fix yet" without shared mutable state.
 final rawPositionStreamProvider = StreamProvider<GpsPosition>((ref) async* {
   final locationService = ref.watch(locationServiceProvider);
-  final accuracyPreset =
-      ref.watch(appSettingsProvider.select((s) => s.accuracyIndex));
+  final accuracyPreset = ref.watch(
+    appSettingsProvider.select((s) => s.accuracyIndex),
+  );
+  final background = ref.watch(
+    appSettingsProvider.select((s) => s.operateInBackground),
+  );
 
-  if (!await locationService.checkAndRequestPermission()) {
+  if (!await locationService.checkAndRequestPermission(
+    background: background,
+  )) {
     throw const LocationPermissionDeniedError();
   }
   if (!await locationService.isLocationServiceEnabled()) {
     throw const LocationUnavailableError();
   }
 
-  await for (final position
-      in locationService.getPositionStream(accuracyPreset: accuracyPreset)) {
+  await for (final position in locationService.getPositionStream(
+    accuracyPreset: accuracyPreset,
+    background: background,
+  )) {
     final mapped = mapPlatformPosition(position);
     // Unusable samples (non-finite or out-of-range) are dropped rather than
     // propagated: a receiver must never see an impossible coordinate.
@@ -212,12 +222,17 @@ final rawPositionStreamProvider = StreamProvider<GpsPosition>((ref) async* {
 /// Only the three settings that actually affect the filter are watched, so
 /// changing an unrelated preference no longer restarts the GPS subscription.
 final positionStreamProvider = StreamProvider<GpsPosition>((ref) {
-  final interval = ref.watch(appSettingsProvider.select(
-      (s) => TransmissionFrequencyPreset.fromIndex(s.frequencyIndex)));
-  final disableWhenStatic =
-      ref.watch(appSettingsProvider.select((s) => s.disableWhenStatic));
-  final staticThreshold =
-      ref.watch(appSettingsProvider.select((s) => s.staticThresholdMeters));
+  final interval = ref.watch(
+    appSettingsProvider.select(
+      (s) => TransmissionFrequencyPreset.fromIndex(s.frequencyIndex),
+    ),
+  );
+  final disableWhenStatic = ref.watch(
+    appSettingsProvider.select((s) => s.disableWhenStatic),
+  );
+  final staticThreshold = ref.watch(
+    appSettingsProvider.select((s) => s.staticThresholdMeters),
+  );
 
   final throttle = PositionThrottle(
     interval: interval,
@@ -264,8 +279,8 @@ class _PositionTrackerNotifier extends Notifier<_PositionTracker> {
 
 final _positionTrackerProvider =
     NotifierProvider<_PositionTrackerNotifier, _PositionTracker>(
-  _PositionTrackerNotifier.new,
-);
+      _PositionTrackerNotifier.new,
+    );
 
 final lastKnownPositionProvider = Provider<GpsPosition?>((ref) {
   return ref.watch(_positionTrackerProvider).current;

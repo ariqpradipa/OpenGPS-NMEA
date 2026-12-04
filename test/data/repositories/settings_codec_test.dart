@@ -65,14 +65,8 @@ void main() {
     });
 
     test('distinguishes an absent nullable field from an explicit null', () {
-      expect(
-        SettingsCodec.decode({}).passwordHash,
-        isNull,
-      );
-      expect(
-        SettingsCodec.decode({'passwordHash': null}).passwordHash,
-        isNull,
-      );
+      expect(SettingsCodec.decode({}).passwordHash, isNull);
+      expect(SettingsCodec.decode({'passwordHash': null}).passwordHash, isNull);
       expect(
         SettingsCodec.decode({'passwordHash': 'hash'}).passwordHash,
         'hash',
@@ -113,8 +107,9 @@ void main() {
 
     test('repairs a non-finite or negative static threshold', () {
       expect(
-        SettingsCodec.decode({'staticThresholdMeters': -5})
-            .staticThresholdMeters,
+        SettingsCodec.decode({
+          'staticThresholdMeters': -5,
+        }).staticThresholdMeters,
         DefaultSettings.staticThresholdMeters,
       );
     });

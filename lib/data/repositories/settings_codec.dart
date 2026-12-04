@@ -19,10 +19,7 @@ abstract class SettingsCodec {
 
   /// Serialises [settings] for storage.
   static Map<String, dynamic> encode(AppSettings settings) {
-    return <String, dynamic>{
-      versionKey: version,
-      ...settings.toJson(),
-    };
+    return <String, dynamic>{versionKey: version, ...settings.toJson()};
   }
 
   /// Reads [json], filling anything missing or invalid from [AppSettings.defaults].
@@ -31,37 +28,50 @@ abstract class SettingsCodec {
 
     return AppSettings(
       protocolIndex: _int(json, 'protocolIndex', d.protocolIndex),
-      connectionMethodIndex:
-          _int(json, 'connectionMethodIndex', d.connectionMethodIndex),
+      connectionMethodIndex: _int(
+        json,
+        'connectionMethodIndex',
+        d.connectionMethodIndex,
+      ),
       networkIndex: _int(json, 'networkIndex', d.networkIndex),
       frequencyIndex: _int(json, 'frequencyIndex', d.frequencyIndex),
       accuracyIndex: _int(json, 'accuracyIndex', d.accuracyIndex),
-      operateInBackground:
-          _bool(json, 'operateInBackground', d.operateInBackground),
-      sendInOneTransmission:
-          _bool(json, 'sendInOneTransmission', d.sendInOneTransmission),
+      operateInBackground: _bool(
+        json,
+        'operateInBackground',
+        d.operateInBackground,
+      ),
+      sendInOneTransmission: _bool(
+        json,
+        'sendInOneTransmission',
+        d.sendInOneTransmission,
+      ),
       highContrast: _bool(json, 'highContrast', d.highContrast),
       trueNorth: _bool(json, 'trueNorth', d.trueNorth),
-      operateWhenTerminated:
-          _bool(json, 'operateWhenTerminated', d.operateWhenTerminated),
       disableWhenStatic: _bool(json, 'disableWhenStatic', d.disableWhenStatic),
-      displayDecimalMinutes:
-          _bool(json, 'displayDecimalMinutes', d.displayDecimalMinutes),
+      displayDecimalMinutes: _bool(
+        json,
+        'displayDecimalMinutes',
+        d.displayDecimalMinutes,
+      ),
       passwordHash: _nullableString(json, 'passwordHash', d.passwordHash),
-      targetIpAddress:
-          _string(json, 'targetIpAddress', d.targetIpAddress),
+      targetIpAddress: _string(json, 'targetIpAddress', d.targetIpAddress),
       targetPort: _int(json, 'targetPort', d.targetPort),
-      multicastGroupAddress:
-          _string(json, 'multicastGroupAddress', d.multicastGroupAddress),
+      multicastGroupAddress: _string(
+        json,
+        'multicastGroupAddress',
+        d.multicastGroupAddress,
+      ),
       socketPort: _int(json, 'socketPort', d.socketPort),
       taipDeviceId: _string(json, 'taipDeviceId', d.taipDeviceId),
-      bleEnabled: _bool(json, 'bleEnabled', d.bleEnabled),
-      bleDeviceName: _string(json, 'bleDeviceName', d.bleDeviceName),
       customGptxt: _nullableString(json, 'customGptxt', d.customGptxt),
       websocketPort: _int(json, 'websocketPort', d.websocketPort),
       websocketUrl: _nullableString(json, 'websocketUrl', d.websocketUrl),
       staticThresholdMeters: _double(
-          json, 'staticThresholdMeters', d.staticThresholdMeters),
+        json,
+        'staticThresholdMeters',
+        d.staticThresholdMeters,
+      ),
       speedUnitIndex: _int(json, 'speedUnitIndex', d.speedUnitIndex),
       ggaEnabled: _bool(json, 'ggaEnabled', d.ggaEnabled),
       gllEnabled: _bool(json, 'gllEnabled', d.gllEnabled),
@@ -87,7 +97,10 @@ abstract class SettingsCodec {
   }
 
   static double _double(
-      Map<String, dynamic> json, String key, double fallback) {
+    Map<String, dynamic> json,
+    String key,
+    double fallback,
+  ) {
     final value = json[key];
     if (value is num) {
       final asDouble = value.toDouble();
@@ -101,13 +114,20 @@ abstract class SettingsCodec {
     return value is bool ? value : fallback;
   }
 
-  static String _string(Map<String, dynamic> json, String key, String fallback) {
+  static String _string(
+    Map<String, dynamic> json,
+    String key,
+    String fallback,
+  ) {
     final value = json[key];
     return value is String && value.isNotEmpty ? value : fallback;
   }
 
   static String? _nullableString(
-      Map<String, dynamic> json, String key, String? fallback) {
+    Map<String, dynamic> json,
+    String key,
+    String? fallback,
+  ) {
     if (!json.containsKey(key)) return fallback;
     final value = json[key];
     if (value == null) return null;
@@ -140,7 +160,9 @@ extension AppSettingsSanitizer on AppSettings {
   static int _clampPort(int port) => port.clamp(1, 65535);
 
   static double _clampThreshold(double value) {
-    if (!value.isFinite || value < 0) return DefaultSettings.staticThresholdMeters;
+    if (!value.isFinite || value < 0) {
+      return DefaultSettings.staticThresholdMeters;
+    }
     return math.min(value, 10000);
   }
 }

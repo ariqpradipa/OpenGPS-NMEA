@@ -45,19 +45,24 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   @override
   Widget build(BuildContext context) {
-    final connectionMethodIndex =
-        ref.watch(appSettingsProvider.select((s) => s.connectionMethodIndex));
-    final socketPort =
-        ref.watch(appSettingsProvider.select((s) => s.socketPort));
+    final connectionMethodIndex = ref.watch(
+      appSettingsProvider.select((s) => s.connectionMethodIndex),
+    );
+    final socketPort = ref.watch(
+      appSettingsProvider.select((s) => s.socketPort),
+    );
     final networkInfo = ref.watch(networkInfoProvider);
     final txState = ref.watch(transmissionCoordinatorProvider);
     final settingsState = ref.watch(settingsLoadStateProvider);
-    final passwordHash =
-        ref.watch(appSettingsProvider.select((s) => s.passwordHash));
+    final passwordHash = ref.watch(
+      appSettingsProvider.select((s) => s.passwordHash),
+    );
 
     // Show transmission errors as a snackbar.
-    ref.listen(transmissionCoordinatorProvider.select((s) => s.error),
-        (_, error) {
+    ref.listen(transmissionCoordinatorProvider.select((s) => s.error), (
+      _,
+      error,
+    ) {
       if (error != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -137,16 +142,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final statusColor = switch (transmitterStatus) {
       TransmitterStatus.connected => Colors.green,
       TransmitterStatus.connecting ||
-      TransmitterStatus.reconnecting =>
-        Colors.orange,
+      TransmitterStatus.reconnecting => Colors.orange,
       TransmitterStatus.error => Colors.red,
       TransmitterStatus.idle => Colors.grey,
     };
 
     return Card(
       child: Padding(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           children: [
             AnimatedSwitcher(
@@ -178,13 +181,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
               onChanged: (value) {
                 HapticFeedback.mediumImpact();
                 if (value) {
-                  ref
-                      .read(transmissionCoordinatorProvider.notifier)
-                      .start();
+                  ref.read(transmissionCoordinatorProvider.notifier).start();
                 } else {
-                  ref
-                      .read(transmissionCoordinatorProvider.notifier)
-                      .stop();
+                  ref.read(transmissionCoordinatorProvider.notifier).stop();
                 }
               },
             ),
@@ -204,8 +203,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final lastTxStr = lastTx == null
         ? '—'
         : '${lastTx.hour.toString().padLeft(2, '0')}:'
-            '${lastTx.minute.toString().padLeft(2, '0')}:'
-            '${lastTx.second.toString().padLeft(2, '0')}';
+              '${lastTx.minute.toString().padLeft(2, '0')}:'
+              '${lastTx.second.toString().padLeft(2, '0')}';
 
     return Card(
       child: Padding(
@@ -213,21 +212,26 @@ class _MainScreenState extends ConsumerState<MainScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Status',
-                style:
-                    TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const Text(
+              'Status',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
             const Divider(),
             _StatusRowWidget(
-                label: 'Sent',
-                value: txState.totalTxCount.toString(),
-                hint: 'Frames accepted by the transport'),
+              label: 'Sent',
+              value: txState.totalTxCount.toString(),
+              hint: 'Frames accepted by the transport',
+            ),
             if (txState.tracksRecipients)
               _StatusRowWidget(
-                  label: 'Clients', value: txState.clientCount.toString()),
+                label: 'Clients',
+                value: txState.clientCount.toString(),
+              ),
             if (txState.undeliveredCount > 0)
               _StatusRowWidget(
-                  label: 'Undelivered',
-                  value: txState.undeliveredCount.toString()),
+                label: 'Undelivered',
+                value: txState.undeliveredCount.toString(),
+              ),
             _StatusRowWidget(label: 'Last Tx', value: lastTxStr),
             const Divider(),
             networkInfo.when(
@@ -235,41 +239,42 @@ class _MainScreenState extends ConsumerState<MainScreen>
                 return Column(
                   children: [
                     if (info.wifiIp != null)
-                      _StatusRowWidget(
-                          label: 'WiFi IP', value: info.wifiIp!),
+                      _StatusRowWidget(label: 'WiFi IP', value: info.wifiIp!),
                     if (info.cellularIp != null)
                       _StatusRowWidget(
-                          label: 'Cellular IP', value: info.cellularIp!),
+                        label: 'Cellular IP',
+                        value: info.cellularIp!,
+                      ),
                     if (info.hotspotIp != null)
                       _StatusRowWidget(
-                          label: 'Hotspot IP', value: info.hotspotIp!),
+                        label: 'Hotspot IP',
+                        value: info.hotspotIp!,
+                      ),
                   ],
                 );
               },
               loading: () => const _LoadingRow(),
-              error: (_, __) => const Padding(
+              error: (_, _) => const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
-                    Icon(Icons.warning_amber,
-                        size: 16, color: Colors.orange),
+                    Icon(Icons.warning_amber, size: 16, color: Colors.orange),
                     SizedBox(width: 8),
-                    Text('Network info unavailable',
-                        style: TextStyle(
-                            color: Colors.grey, fontSize: 13)),
+                    Text(
+                      'Network info unavailable',
+                      style: TextStyle(color: Colors.grey, fontSize: 13),
+                    ),
                   ],
                 ),
               ),
             ),
             if (connectionMethodIndex == ConnectionMethodPreset.socket)
-              _StatusRowWidget(
-                  label: 'Port', value: socketPort.toString()),
+              _StatusRowWidget(label: 'Port', value: socketPort.toString()),
           ],
         ),
       ),
     );
   }
-
 }
 
 class _SettingsLoadErrorCard extends StatelessWidget {
@@ -347,12 +352,15 @@ class _PositionCardWidgetState extends ConsumerState<_PositionCardWidget> {
     final pos = ref.watch(lastKnownPositionProvider);
     // `select` limits rebuilds to changes of the error itself, so a 1 Hz
     // position stream does not rebuild this card through the error path.
-    final locationError =
-        ref.watch(rawPositionStreamProvider.select((value) => value.error));
+    final locationError = ref.watch(
+      rawPositionStreamProvider.select((value) => value.error),
+    );
     final displayDecimalMinutes = ref.watch(
-        appSettingsProvider.select((s) => s.displayDecimalMinutes));
-    final speedUnitIndex =
-        ref.watch(appSettingsProvider.select((s) => s.speedUnitIndex));
+      appSettingsProvider.select((s) => s.displayDecimalMinutes),
+    );
+    final speedUnitIndex = ref.watch(
+      appSettingsProvider.select((s) => s.speedUnitIndex),
+    );
     final hasPosition = pos != null;
     final stale = pos != null && pos.isStale();
     final errorText = _describeLocationError(locationError);
@@ -365,9 +373,10 @@ class _PositionCardWidgetState extends ConsumerState<_PositionCardWidget> {
           children: [
             Row(
               children: [
-                const Text('Position',
-                    style: TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w600)),
+                const Text(
+                  'Position',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
                 const Spacer(),
                 _AccuracyDotWidget(pos: pos, stale: stale),
               ],
@@ -381,35 +390,41 @@ class _PositionCardWidgetState extends ConsumerState<_PositionCardWidget> {
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Column(
                         children: [
-                          const Icon(Icons.warning_amber_rounded,
-                              size: 32, color: Colors.orange),
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 32,
+                            color: Colors.orange,
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             errorText,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
-                                fontSize: 14, color: Colors.orange),
+                              fontSize: 14,
+                              color: Colors.orange,
+                            ),
                           ),
                         ],
                       ),
                     )
                   : !hasPosition
-                      ? const Center(
-                          key: ValueKey('no-fix'),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(vertical: 24),
-                            child: Text('No Fix',
-                                style: TextStyle(
-                                    fontSize: 18, color: Colors.grey)),
-                          ),
-                        )
-                      : _PositionData(
-                          key: const ValueKey('position-data'),
-                          pos: pos,
-                          stale: stale,
-                          displayDecimalMinutes: displayDecimalMinutes,
-                          speedUnitIndex: speedUnitIndex,
+                  ? const Center(
+                      key: ValueKey('no-fix'),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Text(
+                          'No Fix',
+                          style: TextStyle(fontSize: 18, color: Colors.grey),
                         ),
+                      ),
+                    )
+                  : _PositionData(
+                      key: const ValueKey('position-data'),
+                      pos: pos,
+                      stale: stale,
+                      displayDecimalMinutes: displayDecimalMinutes,
+                      speedUnitIndex: speedUnitIndex,
+                    ),
             ),
           ],
         ),
@@ -471,7 +486,9 @@ class _PositionData extends StatelessWidget {
                     'Last fix was ${_formatAge(pos.age())} ago. '
                     'This position is no longer current.',
                     style: TextStyle(
-                        fontSize: 13, color: theme.colorScheme.error),
+                      fontSize: 13,
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                 ),
               ],
@@ -480,9 +497,9 @@ class _PositionData extends StatelessWidget {
         SelectableText(
           displayDecimalMinutes
               ? '${decimalToDecimalMinutesLatitude(pos.latitude, 4)}\n'
-                  '${decimalToDecimalMinutesLongitude(pos.longitude, 4)}'
+                    '${decimalToDecimalMinutesLongitude(pos.longitude, 4)}'
               : '${decimalToDmsLatitude(pos.latitude, 2)}\n'
-                  '${decimalToDmsLongitude(pos.longitude, 2)}',
+                    '${decimalToDmsLongitude(pos.longitude, 2)}',
           style: TextStyle(
             fontFamily: 'monospace',
             fontSize: 16,
@@ -499,13 +516,15 @@ class _PositionData extends StatelessWidget {
               const _ChipWidget(label: 'Source', value: 'Mock location'),
             if (pos.altitude != null)
               _ChipWidget(
-                  label: 'Alt',
-                  value: '${pos.altitude!.toStringAsFixed(1)} m'),
+                label: 'Alt',
+                value: '${pos.altitude!.toStringAsFixed(1)} m',
+              ),
             ..._buildSpeedChips(),
             if (pos.heading != null)
               _ChipWidget(
                 label: 'Course',
-                value: '${pos.heading!.toStringAsFixed(1)}° '
+                value:
+                    '${pos.heading!.toStringAsFixed(1)}° '
                     '${_headingToCardinal(pos.heading!)}',
               ),
             _ChipWidget(label: 'Age', value: _formatAge(pos.age())),
@@ -523,39 +542,56 @@ class _PositionData extends StatelessWidget {
       case SpeedUnitPreset.knots:
         return [
           _ChipWidget(
-              label: 'Speed',
-              value: '${(speed * 1.94384).toStringAsFixed(1)} kn')
+            label: 'Speed',
+            value: '${(speed * 1.94384).toStringAsFixed(1)} kn',
+          ),
         ];
       case SpeedUnitPreset.kmh:
         return [
           _ChipWidget(
-              label: 'Speed',
-              value: '${(speed * 3.6).toStringAsFixed(1)} km/h')
+            label: 'Speed',
+            value: '${(speed * 3.6).toStringAsFixed(1)} km/h',
+          ),
         ];
       case SpeedUnitPreset.mph:
         return [
           _ChipWidget(
-              label: 'Speed',
-              value: '${(speed * 2.23694).toStringAsFixed(1)} mph')
+            label: 'Speed',
+            value: '${(speed * 2.23694).toStringAsFixed(1)} mph',
+          ),
         ];
       case SpeedUnitPreset.ms:
         return [
-          _ChipWidget(
-              label: 'Speed', value: '${speed.toStringAsFixed(1)} m/s')
+          _ChipWidget(label: 'Speed', value: '${speed.toStringAsFixed(1)} m/s'),
         ];
       default:
         return [
           _ChipWidget(
-              label: 'Speed',
-              value: '${(speed * 1.94384).toStringAsFixed(1)} kn')
+            label: 'Speed',
+            value: '${(speed * 1.94384).toStringAsFixed(1)} kn',
+          ),
         ];
     }
   }
 
   String _headingToCardinal(double heading) {
     const cardinals = [
-      'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
-      'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'
+      'N',
+      'NNE',
+      'NE',
+      'ENE',
+      'E',
+      'ESE',
+      'SE',
+      'SSE',
+      'S',
+      'SSW',
+      'SW',
+      'WSW',
+      'W',
+      'WNW',
+      'NW',
+      'NNW',
     ];
     final index = ((heading + 11.25) / 22.5).floor() % 16;
     return cardinals[index];
@@ -581,9 +617,10 @@ class _LoadingRow extends StatelessWidget {
       height: 20,
       child: Center(
         child: SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2)),
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
       ),
     );
   }
@@ -594,11 +631,7 @@ class _StatusRowWidget extends StatelessWidget {
   final String value;
   final String? hint;
 
-  const _StatusRowWidget({
-    required this.label,
-    required this.value,
-    this.hint,
-  });
+  const _StatusRowWidget({required this.label, required this.value, this.hint});
 
   @override
   Widget build(BuildContext context) {
@@ -608,8 +641,7 @@ class _StatusRowWidget extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(color: Colors.grey)),
-          Text(value,
-              style: const TextStyle(fontWeight: FontWeight.w500)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
         ],
       ),
     );
@@ -658,8 +690,7 @@ class _AccuracyDotWidget extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
-        Text(label,
-            style: TextStyle(fontSize: 12, color: color)),
+        Text(label, style: TextStyle(fontSize: 12, color: color)),
       ],
     );
   }
@@ -686,16 +717,13 @@ class _ChipWidget extends StatelessWidget {
             TextSpan(
               text: '$label  ',
               style: TextStyle(
-                  fontSize: 11,
-                  color: Theme.of(context)
-                      .colorScheme
-                      .onSurface
-                      .withAlpha(128)),
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurface.withAlpha(128),
+              ),
             ),
             TextSpan(
               text: value,
-              style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ],
         ),

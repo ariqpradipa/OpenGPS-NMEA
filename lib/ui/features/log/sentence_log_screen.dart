@@ -31,8 +31,7 @@ class SentenceLogScreen extends ConsumerWidget {
             IconButton(
               tooltip: 'Clear',
               icon: const Icon(Icons.delete_outline),
-              onPressed: () =>
-                  ref.read(sentenceLogProvider.notifier).clear(),
+              onPressed: () => ref.read(sentenceLogProvider.notifier).clear(),
             ),
           ],
         ],
@@ -67,15 +66,12 @@ class SentenceLogScreen extends ConsumerWidget {
   void _copyAll(BuildContext context, List<SentenceLogEntry> log) {
     final text = log.map((e) => e.sentence).join('\n');
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Copied to clipboard')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
   }
 
-  Future<void> _share(
-    BuildContext context,
-    List<SentenceLogEntry> log,
-  ) async {
+  Future<void> _share(BuildContext context, List<SentenceLogEntry> log) async {
     final text = log.map((e) => e.sentence).join('\n');
     // iPad presents share sheets as popovers and requires an anchor rect.
     final box = context.findRenderObject() as RenderBox?;
@@ -92,9 +88,9 @@ class SentenceLogScreen extends ConsumerWidget {
       );
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not share the log: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not share the log: $e')));
     }
   }
 }
@@ -148,8 +144,8 @@ class _SentenceRow extends StatelessWidget {
                   color: isNmea
                       ? theme.colorScheme.primary
                       : isTaip
-                          ? theme.colorScheme.secondary
-                          : theme.colorScheme.onSurface,
+                      ? theme.colorScheme.secondary
+                      : theme.colorScheme.onSurface,
                 ),
               ),
             ),

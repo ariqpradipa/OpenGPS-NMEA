@@ -56,7 +56,9 @@ class TaipBuilder {
     final lat = formatTaipLatitude(pos.latitude);
     final lon = formatTaipLongitude(pos.longitude);
     final speed = _fixedNumber(
-      _metersPerSecondToMph(pos.speed == null || pos.speed! <= 0 ? null : pos.speed),
+      _metersPerSecondToMph(
+        pos.speed == null || pos.speed! <= 0 ? null : pos.speed,
+      ),
       3,
     );
     final course = _fixedNumber(pos.heading ?? 0, 3, wrapDegrees: true);
@@ -85,10 +87,7 @@ class TaipBuilder {
     final source = pos.hasFix ? sourceFix3D : sourceNoFix;
     final age = pos.hasFix ? ageFresh : ageStale;
 
-    return _wrapMessage(
-      'AL$time$alt$vvel$source$age',
-      settings.taipDeviceId,
-    );
+    return _wrapMessage('AL$time$alt$vvel$source$age', settings.taipDeviceId);
   }
 
   /// Builds all enabled TAIP messages based on [AppSettings] toggles.
@@ -148,8 +147,10 @@ class TaipBuilder {
   /// `0`, and an empty value becomes `0000`, so a frame can never carry an
   /// invalid identifier.
   static String normaliseDeviceId(String? deviceId) {
-    final alphanumeric =
-        (deviceId ?? '').toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final alphanumeric = (deviceId ?? '').toUpperCase().replaceAll(
+      RegExp(r'[^A-Z0-9]'),
+      '',
+    );
     if (alphanumeric.isEmpty) return '0000';
     if (alphanumeric.length >= deviceIdLength) {
       return alphanumeric.substring(0, deviceIdLength);

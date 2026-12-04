@@ -5,36 +5,36 @@ import 'package:opengps_nmea/domain/protocols/nmea/nmea_builder.dart';
 
 /// Reference position with fix and heading for testing enabled messages.
 GpsPosition _pos() => GpsPosition(
-      latitude: 48.43262,
-      longitude: 17.00450,
-      altitude: 159.4,
-      speed: 5.14444,
-      heading: 84.4,
-      timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
-      hasFix: true,
-    );
+  latitude: 48.43262,
+  longitude: 17.00450,
+  altitude: 159.4,
+  speed: 5.14444,
+  heading: 84.4,
+  timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
+  hasFix: true,
+);
 
 /// Position without fix — position-dependent messages should be skipped.
 GpsPosition _noFixPos() => GpsPosition(
-      latitude: 48.43262,
-      longitude: 17.00450,
-      altitude: 159.4,
-      speed: 5.14444,
-      heading: 84.4,
-      timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
-      hasFix: false,
-    );
+  latitude: 48.43262,
+  longitude: 17.00450,
+  altitude: 159.4,
+  speed: 5.14444,
+  heading: 84.4,
+  timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
+  hasFix: false,
+);
 
 /// Position with fix but null heading — heading sentences should be skipped.
 GpsPosition _noHeadingPos() => GpsPosition(
-      latitude: 48.43262,
-      longitude: 17.00450,
-      altitude: 159.4,
-      speed: 5.14444,
-      heading: null,
-      timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
-      hasFix: true,
-    );
+  latitude: 48.43262,
+  longitude: 17.00450,
+  altitude: 159.4,
+  speed: 5.14444,
+  heading: null,
+  timestamp: DateTime.utc(2024, 6, 15, 11, 59, 22),
+  hasFix: true,
+);
 
 /// All NMEA toggles in AppSettings for reference.
 const _nmeaToggleFieldNames = [
@@ -82,15 +82,27 @@ void main() {
         // GPTXT returns empty when customGptxt is null (default).
         // For the gptxtEnabled test, we set customGptxt above.
         if (field == 'gptxtEnabled') {
-          expect(results.length, 1, reason: '$field should produce exactly 1 message');
+          expect(
+            results.length,
+            1,
+            reason: '$field should produce exactly 1 message',
+          );
           expect(results.first, startsWith('\$GPTXT,'));
         } else if (field == 'gsaEnabled') {
           // GSA doesn't require position, so it always builds if enabled.
-          expect(results.length, 1, reason: '$field should produce exactly 1 message');
+          expect(
+            results.length,
+            1,
+            reason: '$field should produce exactly 1 message',
+          );
           expect(results.first, startsWith('\$GPGSA,'));
         } else {
           // All others require position fix.
-          expect(results.length, 1, reason: '$field should produce exactly 1 message');
+          expect(
+            results.length,
+            1,
+            reason: '$field should produce exactly 1 message',
+          );
           expect(results.first, isNotEmpty);
         }
       });
@@ -120,7 +132,11 @@ void main() {
         final results = builder.buildAllEnabled(_pos(), singleOff);
 
         // With 11 toggles total, disabling one should yield 10.
-        expect(results.length, 10, reason: 'Disabling $field should yield 10 messages');
+        expect(
+          results.length,
+          10,
+          reason: 'Disabling $field should yield 10 messages',
+        );
       });
     }
   });

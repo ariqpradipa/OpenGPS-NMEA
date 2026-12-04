@@ -11,9 +11,12 @@ enum ProtocolType {
   taip;
 
   static ProtocolType fromIndex(int presetIndex) =>
-      presetIndex == ProtocolPreset.taip ? ProtocolType.taip : ProtocolType.nmea;
+      presetIndex == ProtocolPreset.taip
+      ? ProtocolType.taip
+      : ProtocolType.nmea;
 
-  int get toPresetIndex => this == ProtocolType.taip ? ProtocolPreset.taip : ProtocolPreset.nmea;
+  int get toPresetIndex =>
+      this == ProtocolType.taip ? ProtocolPreset.taip : ProtocolPreset.nmea;
 }
 
 @freezed
@@ -28,7 +31,6 @@ abstract class AppSettings with _$AppSettings {
     required bool sendInOneTransmission,
     required bool highContrast,
     required bool trueNorth,
-    required bool operateWhenTerminated,
     required bool disableWhenStatic,
     required bool displayDecimalMinutes,
     String? passwordHash,
@@ -37,8 +39,6 @@ abstract class AppSettings with _$AppSettings {
     required String multicastGroupAddress,
     required int socketPort,
     required String taipDeviceId,
-    required bool bleEnabled,
-    required String bleDeviceName,
     String? customGptxt,
     required int websocketPort,
     String? websocketUrl,
@@ -67,45 +67,42 @@ abstract class AppSettings with _$AppSettings {
   ProtocolType get protocol => ProtocolType.fromIndex(protocolIndex);
 
   factory AppSettings.defaults() => const AppSettings(
-        protocolIndex: DefaultSettings.defaultProtocolIndex,
-        connectionMethodIndex: DefaultSettings.defaultConnectionMethodIndex,
-        networkIndex: DefaultSettings.defaultNetworkIndex,
-        frequencyIndex: DefaultSettings.defaultFrequencyIndex,
-        accuracyIndex: DefaultSettings.defaultAccuracyIndex,
-        operateInBackground: DefaultSettings.operateInBackground,
-        sendInOneTransmission: DefaultSettings.sendInOneTransmission,
-        highContrast: false,
-        trueNorth: false,
-        operateWhenTerminated: false,
-        disableWhenStatic: false,
-        displayDecimalMinutes: false,
-        passwordHash: null,
-        targetIpAddress: DefaultSettings.defaultTargetIpAddress,
-        targetPort: DefaultSettings.defaultPort,
-        multicastGroupAddress: DefaultSettings.defaultMulticastAddress,
-        socketPort: DefaultSettings.defaultPort,
-        taipDeviceId: DefaultSettings.defaultTaipDeviceId,
-        bleEnabled: false,
-        bleDeviceName: DefaultSettings.defaultBleDeviceName,
-        customGptxt: null,
-        websocketPort: DefaultSettings.defaultWebsocketPort,
-        websocketUrl: null,
-        staticThresholdMeters: DefaultSettings.staticThresholdMeters,
-        speedUnitIndex: DefaultSettings.defaultSpeedUnitIndex,
-        ggaEnabled: true,
-        gllEnabled: false,
-        gsaEnabled: false,
-        hdgEnabled: false,
-        hdmEnabled: false,
-        hdtEnabled: false,
-        rmcEnabled: true,
-        vtgEnabled: false,
-        zdaEnabled: false,
-        pashrEnabled: false,
-        gptxtEnabled: false,
-        taipPvEnabled: true,
-        taipAlEnabled: false,
-      );
+    protocolIndex: DefaultSettings.defaultProtocolIndex,
+    connectionMethodIndex: DefaultSettings.defaultConnectionMethodIndex,
+    networkIndex: DefaultSettings.defaultNetworkIndex,
+    frequencyIndex: DefaultSettings.defaultFrequencyIndex,
+    accuracyIndex: DefaultSettings.defaultAccuracyIndex,
+    operateInBackground: DefaultSettings.operateInBackground,
+    sendInOneTransmission: DefaultSettings.sendInOneTransmission,
+    highContrast: false,
+    trueNorth: false,
+    disableWhenStatic: false,
+    displayDecimalMinutes: false,
+    passwordHash: null,
+    targetIpAddress: DefaultSettings.defaultTargetIpAddress,
+    targetPort: DefaultSettings.defaultPort,
+    multicastGroupAddress: DefaultSettings.defaultMulticastAddress,
+    socketPort: DefaultSettings.defaultPort,
+    taipDeviceId: DefaultSettings.defaultTaipDeviceId,
+    customGptxt: null,
+    websocketPort: DefaultSettings.defaultWebsocketPort,
+    websocketUrl: null,
+    staticThresholdMeters: DefaultSettings.staticThresholdMeters,
+    speedUnitIndex: DefaultSettings.defaultSpeedUnitIndex,
+    ggaEnabled: true,
+    gllEnabled: false,
+    gsaEnabled: false,
+    hdgEnabled: false,
+    hdmEnabled: false,
+    hdtEnabled: false,
+    rmcEnabled: true,
+    vtgEnabled: false,
+    zdaEnabled: false,
+    pashrEnabled: false,
+    gptxtEnabled: false,
+    taipPvEnabled: true,
+    taipAlEnabled: false,
+  );
 
   factory AppSettings.fromJson(Map<String, dynamic> json) =>
       _$AppSettingsFromJson(json);

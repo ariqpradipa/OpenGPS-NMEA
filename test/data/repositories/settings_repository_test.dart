@@ -13,16 +13,16 @@ Future<SettingsRepository> _repository() async {
 }
 
 ConnectionProfile _profile(String id) => ConnectionProfile(
-      id: id,
-      name: 'Profile $id',
-      connectionMethodIndex: ConnectionMethodPreset.socket,
-      targetIpAddress: '192.168.1.20',
-      targetPort: 11123,
-      multicastGroupAddress: DefaultSettings.defaultMulticastAddress,
-      socketPort: 10110,
-      websocketPort: DefaultSettings.defaultWebsocketPort,
-      taipDeviceId: 'D001',
-    );
+  id: id,
+  name: 'Profile $id',
+  connectionMethodIndex: ConnectionMethodPreset.socket,
+  targetIpAddress: '192.168.1.20',
+  targetPort: 11123,
+  multicastGroupAddress: DefaultSettings.defaultMulticastAddress,
+  socketPort: 10110,
+  websocketPort: DefaultSettings.defaultWebsocketPort,
+  taipDeviceId: 'D001',
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,9 +60,10 @@ void main() {
     test('reads an existing document without touching legacy keys', () async {
       final stored = AppSettings.defaults().copyWith(targetPort: 5050);
       SharedPreferences.setMockInitialValues({
-        SettingsRepository.settingsKey: jsonEncode(
-          {'version': 2, ...stored.toJson()},
-        ),
+        SettingsRepository.settingsKey: jsonEncode({
+          'version': 2,
+          ...stored.toJson(),
+        }),
         SettingsKeys.highContrast: true, // stale legacy value
       });
 
@@ -107,8 +108,8 @@ void main() {
       );
 
       expect(prefs.getKeys(), {SettingsRepository.settingsKey});
-      final decoded = jsonDecode(
-          prefs.getString(SettingsRepository.settingsKey)!) as Map;
+      final decoded =
+          jsonDecode(prefs.getString(SettingsRepository.settingsKey)!) as Map;
       expect(decoded['targetPort'], 4242);
       expect(decoded['highContrast'], true);
     });
@@ -122,7 +123,9 @@ void main() {
 
     test('survives a reload', () async {
       final repo = await _repository();
-      await repo.saveSettings(AppSettings.defaults().copyWith(targetPort: 4242));
+      await repo.saveSettings(
+        AppSettings.defaults().copyWith(targetPort: 4242),
+      );
 
       final reloaded = await _repository();
       expect(reloaded.settings.targetPort, 4242);

@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opengps_nmea/core/constants/app_constants.dart';
 import 'package:opengps_nmea/core/errors/app_errors.dart';
-import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/socket_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/tcp_client_transmitter.dart';
@@ -251,10 +250,7 @@ void main() {
 
     test('keeps an explicit broadcast address', () {
       expect(broadcastAddressFor('192.168.1.255').address, '192.168.1.255');
-      expect(
-        broadcastAddressFor('255.255.255.255').address,
-        '255.255.255.255',
-      );
+      expect(broadcastAddressFor('255.255.255.255').address, '255.255.255.255');
     });
 
     test('rejects IPv6', () {

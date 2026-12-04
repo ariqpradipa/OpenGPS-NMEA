@@ -33,7 +33,7 @@ class PositionThrottle {
 
   /// Distance function used by the static filter.
   final double Function(double lat1, double lon1, double lat2, double lon2)
-      distance;
+  distance;
 
   GpsPosition? _lastEmitted;
   DateTime? _lastEmittedAt;

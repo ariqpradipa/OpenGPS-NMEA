@@ -97,11 +97,11 @@ class TcpClientTransmitter extends BaseTransmitter {
     if (_intentionalStop || _currentSettings == null) return;
 
     _reconnectTimer?.cancel();
-    final delayMs = _initialReconnectDelay.inMilliseconds *
+    final delayMs =
+        _initialReconnectDelay.inMilliseconds *
         (1 << _reconnectAttempts.clamp(0, 4));
     final rawDelay = Duration(milliseconds: delayMs);
-    final delay =
-        rawDelay > _maxReconnectDelay ? _maxReconnectDelay : rawDelay;
+    final delay = rawDelay > _maxReconnectDelay ? _maxReconnectDelay : rawDelay;
 
     _reconnectTimer = Timer(delay, () {
       if (_intentionalStop ||

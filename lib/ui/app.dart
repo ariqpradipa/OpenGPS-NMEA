@@ -16,24 +16,18 @@ final _routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/',
-        pageBuilder: (context, state) => _fadePage(
-          key: state.pageKey,
-          child: const MainScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _fadePage(key: state.pageKey, child: const MainScreen()),
       ),
       GoRoute(
         path: '/settings',
-        pageBuilder: (context, state) => _fadePage(
-          key: state.pageKey,
-          child: const SettingsScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _fadePage(key: state.pageKey, child: const SettingsScreen()),
       ),
       GoRoute(
         path: '/log',
-        pageBuilder: (context, state) => _fadePage(
-          key: state.pageKey,
-          child: const SentenceLogScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _fadePage(key: state.pageKey, child: const SentenceLogScreen()),
       ),
       GoRoute(
         path: '/profiles',
@@ -44,10 +38,8 @@ final _routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/lock',
-        pageBuilder: (context, state) => _fadePage(
-          key: state.pageKey,
-          child: const LockScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _fadePage(key: state.pageKey, child: const LockScreen()),
       ),
     ],
   );

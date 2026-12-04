@@ -52,61 +52,71 @@ ConnectionProfile _profile({
   int websocketPort = 8080,
   String? websocketUrl,
   String multicast = DefaultSettings.defaultMulticastAddress,
-}) =>
-    ConnectionProfile(
-      id: 'p1',
-      name: 'Boat',
-      connectionMethodIndex: method,
-      targetIpAddress: '192.168.1.20',
-      targetPort: targetPort,
-      multicastGroupAddress: multicast,
-      socketPort: socketPort,
-      websocketPort: websocketPort,
-      websocketUrl: websocketUrl,
-      taipDeviceId: 'D001',
-    );
+}) => ConnectionProfile(
+  id: 'p1',
+  name: 'Boat',
+  connectionMethodIndex: method,
+  targetIpAddress: '192.168.1.20',
+  targetPort: targetPort,
+  multicastGroupAddress: multicast,
+  socketPort: socketPort,
+  websocketPort: websocketPort,
+  websocketUrl: websocketUrl,
+  taipDeviceId: 'D001',
+);
 
 void main() {
   group('describeProfileEndpoint', () {
     test('shows the listening port for a server profile', () {
       expect(
         describeProfileEndpoint(
-            _profile(method: ConnectionMethodPreset.socket, socketPort: 10110)),
+          _profile(method: ConnectionMethodPreset.socket, socketPort: 10110),
+        ),
         contains('10110'),
       );
     });
 
     test('shows group and port for multicast', () {
       expect(
-        describeProfileEndpoint(_profile(
+        describeProfileEndpoint(
+          _profile(
             method: ConnectionMethodPreset.udpMulticast,
-            targetPort: 9876)),
+            targetPort: 9876,
+          ),
+        ),
         contains('239.255.255.250:9876'),
       );
     });
 
     test('shows the URL for a WebSocket profile', () {
       expect(
-        describeProfileEndpoint(_profile(
+        describeProfileEndpoint(
+          _profile(
             method: ConnectionMethodPreset.webSocket,
-            websocketUrl: 'wss://example.test/ws')),
+            websocketUrl: 'wss://example.test/ws',
+          ),
+        ),
         contains('wss://example.test/ws'),
       );
     });
 
     test('falls back to host and port when no URL is set', () {
       expect(
-        describeProfileEndpoint(_profile(
+        describeProfileEndpoint(
+          _profile(
             method: ConnectionMethodPreset.webSocket,
-            websocketPort: 8081)),
+            websocketPort: 8081,
+          ),
+        ),
         contains('192.168.1.20:8081'),
       );
     });
   });
 
   group('profile editor', () {
-    testWidgets('saves the listening port for a server profile',
-        (tester) async {
+    testWidgets('saves the listening port for a server profile', (
+      tester,
+    ) async {
       final notifier = _FakeProfilesNotifier(const []);
       await tester.pumpWidget(_wrap(notifier));
 
@@ -123,8 +133,11 @@ void main() {
       final saved = notifier.saved.single;
       expect(saved.name, 'Boat');
       expect(saved.connectionMethodIndex, ConnectionMethodPreset.socket);
-      expect(saved.socketPort, 10110,
-          reason: 'the entered port must land in socketPort, not targetPort');
+      expect(
+        saved.socketPort,
+        10110,
+        reason: 'the entered port must land in socketPort, not targetPort',
+      );
     });
 
     testWidgets('saves the target port for a client profile', (tester) async {
@@ -165,7 +178,9 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField).at(0), 'Dashboard');
       await tester.enterText(
-          find.byType(TextFormField).at(1), 'ws://10.0.0.2:9000');
+        find.byType(TextFormField).at(1),
+        'ws://10.0.0.2:9000',
+      );
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 

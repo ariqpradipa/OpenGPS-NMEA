@@ -34,15 +34,15 @@ GpsPosition? mapPlatformPosition(
     return null;
   }
 
-  final accuracy = position.hasAccuracy &&
+  final accuracy =
+      position.hasAccuracy &&
           position.accuracy.isFinite &&
           position.accuracy >= 0
       ? position.accuracy
       : null;
 
-  final speed = position.hasSpeed &&
-          position.speed.isFinite &&
-          position.speed >= 0
+  final speed =
+      position.hasSpeed && position.speed.isFinite && position.speed >= 0
       ? position.speed
       : null;
 
@@ -54,8 +54,8 @@ GpsPosition? mapPlatformPosition(
       ? position.altitude
       : null;
 
-  final verticalSpeed = position.hasVerticalSpeed &&
-          position.verticalSpeed.isFinite
+  final verticalSpeed =
+      position.hasVerticalSpeed && position.verticalSpeed.isFinite
       ? position.verticalSpeed
       : null;
 
@@ -72,12 +72,12 @@ GpsPosition? mapPlatformPosition(
     accuracy: accuracy,
     timestamp: position.timestamp,
     hasFix: hasFix,
-    verticalAccuracy: position.hasAltitudeAccuracy &&
-            position.altitudeAccuracy.isFinite
+    verticalAccuracy:
+        position.hasAltitudeAccuracy && position.altitudeAccuracy.isFinite
         ? position.altitudeAccuracy
         : null,
-    headingAccuracy: position.hasHeadingAccuracy &&
-            position.headingAccuracy.isFinite
+    headingAccuracy:
+        position.hasHeadingAccuracy && position.headingAccuracy.isFinite
         ? position.headingAccuracy
         : null,
     verticalSpeed: verticalSpeed,
