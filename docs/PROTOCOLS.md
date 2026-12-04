@@ -1,8 +1,12 @@
 # Protocol reference
 
 What OpenGPS-NMEA puts on the wire, and which parts of it are measured versus
-simulated. Every example below is an assertion in the test suite; if you change
-an encoder, update this file and the corresponding vector together.
+simulated.
+
+Every example below is pinned by
+[`test/domain/protocols/documentation_vectors_test.dart`](../test/domain/protocols/documentation_vectors_test.dart).
+If you change an encoder, that test fails: update the test, this document and
+the reference vector together rather than adjusting one of them alone.
 
 - [NMEA 0183](#nmea-0183)
 - [TAIP](#taip)
