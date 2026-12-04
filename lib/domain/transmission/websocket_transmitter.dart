@@ -39,13 +39,20 @@ class WebSocketTransmitter extends BaseTransmitter {
     setStatus(TransmitterStatus.connecting);
 
     final url = _buildWebSocketUrl(settings);
-    WebSocketChannel channel;
+    WebSocketChannel? channel;
     try {
       channel = WebSocketChannel.connect(Uri.parse(url));
       // `connect` is lazy: without awaiting `ready` the handshake could still
       // fail after we reported success.
       await channel.ready.timeout(_handshakeTimeout);
     } catch (e) {
+      // Close a channel that was created but never became usable, so a timed
+      // out handshake does not leak a connection attempt.
+      try {
+        await channel?.sink.close();
+      } catch (_) {
+        // Already closed or never opened; nothing else to do.
+      }
       if (generation != _generation || _intentionalStop) return;
       debugPrint('[WebSocketTransmitter] connection to $url failed: $e');
       setRunning(false);
@@ -60,16 +67,17 @@ class WebSocketTransmitter extends BaseTransmitter {
       return;
     }
 
-    _channel = channel;
+    final connected = channel;
+    _channel = connected;
     _reconnectAttempts = 0;
     setRunning(true);
     setClientCount(1);
     setStatus(TransmitterStatus.connected);
 
-    _subscription = channel.stream.listen(
+    _subscription = connected.stream.listen(
       (_) {},
-      onError: (Object _) => _handleDisconnect(channel),
-      onDone: () => _handleDisconnect(channel),
+      onError: (Object _) => _handleDisconnect(connected),
+      onDone: () => _handleDisconnect(connected),
       cancelOnError: true,
     );
   }
