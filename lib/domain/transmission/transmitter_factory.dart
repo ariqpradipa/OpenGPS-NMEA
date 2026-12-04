@@ -1,4 +1,5 @@
 import 'package:opengps_nmea/core/constants/app_constants.dart';
+import 'package:opengps_nmea/core/errors/app_errors.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/socket_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/tcp_client_transmitter.dart';
@@ -30,6 +31,8 @@ BaseTransmitter createTransmitter(int connectionMethodIndex) {
     case ConnectionMethodPreset.webSocket:
       return WebSocketTransmitter();
     default:
-      return SocketTransmitter();
+      // Fail closed: a corrupted or unknown preset must not silently open a
+      // network listener that streams the user's location.
+      throw UnsupportedConnectionMethodError(connectionMethodIndex);
   }
 }

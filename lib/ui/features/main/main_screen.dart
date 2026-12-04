@@ -218,16 +218,20 @@ class _MainScreenState extends ConsumerState<MainScreen>
                     TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             const Divider(),
             _StatusRowWidget(
-                label: 'Tx', value: txState.totalTxCount.toString()),
-            _StatusRowWidget(
-                label: 'Rx', value: txState.totalRxCount.toString()),
-            _StatusRowWidget(
-                label: 'Clients', value: txState.clientCount.toString()),
+                label: 'Sent',
+                value: txState.totalTxCount.toString(),
+                hint: 'Frames accepted by the transport'),
+            if (txState.tracksRecipients)
+              _StatusRowWidget(
+                  label: 'Clients', value: txState.clientCount.toString()),
+            if (txState.undeliveredCount > 0)
+              _StatusRowWidget(
+                  label: 'Undelivered',
+                  value: txState.undeliveredCount.toString()),
             _StatusRowWidget(label: 'Last Tx', value: lastTxStr),
             const Divider(),
             networkInfo.when(
               data: (info) {
-                if (info == null) return const SizedBox.shrink();
                 return Column(
                   children: [
                     if (info.wifiIp != null)
@@ -572,8 +576,13 @@ class _LoadingRow extends StatelessWidget {
 class _StatusRowWidget extends StatelessWidget {
   final String label;
   final String value;
+  final String? hint;
 
-  const _StatusRowWidget({required this.label, required this.value});
+  const _StatusRowWidget({
+    required this.label,
+    required this.value,
+    this.hint,
+  });
 
   @override
   Widget build(BuildContext context) {

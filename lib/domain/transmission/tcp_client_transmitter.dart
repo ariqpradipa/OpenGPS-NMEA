@@ -7,15 +7,25 @@ import 'package:flutter/foundation.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 
+/// Pushes frames to a single remote TCP endpoint, reconnecting with backoff.
 class TcpClientTransmitter extends BaseTransmitter {
   Socket? _socket;
+  StreamSubscription<Uint8List>? _subscription;
   Timer? _reconnectTimer;
   AppSettings? _currentSettings;
   bool _intentionalStop = false;
   int _reconnectAttempts = 0;
 
+  /// Incremented for every connect/stop so a late `Socket.connect` completion
+  /// cannot resurrect a session the user already stopped.
+  int _generation = 0;
+
+  static const Duration _connectTimeout = Duration(seconds: 5);
   static const Duration _initialReconnectDelay = Duration(seconds: 3);
   static const Duration _maxReconnectDelay = Duration(seconds: 30);
+
+  @override
+  bool get tracksRecipients => true;
 
   @override
   Future<void> start(AppSettings settings) async {
@@ -24,76 +34,103 @@ class TcpClientTransmitter extends BaseTransmitter {
     _currentSettings = settings;
     _intentionalStop = false;
     _reconnectAttempts = 0;
-    await _connect(settings);
+    final generation = ++_generation;
+    await _connect(settings, generation);
   }
 
-  Future<void> _connect(AppSettings settings) async {
-    if (_intentionalStop) return;
+  Future<void> _connect(AppSettings settings, int generation) async {
+    if (_intentionalStop || generation != _generation) return;
     setStatus(TransmitterStatus.connecting);
 
+    Socket socket;
     try {
-      _socket = await Socket.connect(
+      socket = await Socket.connect(
         settings.targetIpAddress,
         settings.targetPort,
-        timeout: const Duration(seconds: 5),
+        timeout: _connectTimeout,
       );
-      _reconnectAttempts = 0;
-      setRunning(true);
-      setClientCount(1);
-      setStatus(TransmitterStatus.connected);
-
-      _socket!.listen(
-        (_) {},
-        onError: (_) => _handleDisconnect(),
-        onDone: () => _handleDisconnect(),
-      );
-    } catch (_) {
+    } catch (e) {
+      if (generation != _generation || _intentionalStop) return;
+      debugPrint('[TcpClientTransmitter] connect failed: $e');
       setRunning(false);
       setClientCount(0);
       setStatus(TransmitterStatus.reconnecting);
-      _scheduleReconnect();
+      _scheduleReconnect(generation);
+      return;
     }
+
+    // stop() (or a newer attempt) may have happened during the await.
+    if (_intentionalStop || generation != _generation) {
+      socket.destroy();
+      return;
+    }
+
+    _socket = socket;
+    _reconnectAttempts = 0;
+    setRunning(true);
+    setClientCount(1);
+    setStatus(TransmitterStatus.connected);
+
+    _subscription = socket.listen(
+      (_) {},
+      onError: (Object _) => _handleDisconnect(socket),
+      onDone: () => _handleDisconnect(socket),
+      cancelOnError: true,
+    );
   }
 
-  void _handleDisconnect() {
+  void _handleDisconnect(Socket socket) {
     if (_intentionalStop) return;
+    // Ignore callbacks from a socket that has already been replaced.
+    if (!identical(socket, _socket)) return;
 
     _socket = null;
+    _subscription?.cancel();
+    _subscription = null;
     setRunning(false);
     setClientCount(0);
     setStatus(TransmitterStatus.reconnecting);
-    _scheduleReconnect();
+    _scheduleReconnect(_generation);
   }
 
-  void _scheduleReconnect() {
+  void _scheduleReconnect(int generation) {
     if (_intentionalStop || _currentSettings == null) return;
 
     _reconnectTimer?.cancel();
     final delayMs = _initialReconnectDelay.inMilliseconds *
         (1 << _reconnectAttempts.clamp(0, 4));
     final rawDelay = Duration(milliseconds: delayMs);
-    final delay = rawDelay > _maxReconnectDelay ? _maxReconnectDelay : rawDelay;
+    final delay =
+        rawDelay > _maxReconnectDelay ? _maxReconnectDelay : rawDelay;
 
     _reconnectTimer = Timer(delay, () {
-      if (!_intentionalStop && _currentSettings != null) {
-        _reconnectAttempts++;
-        _connect(_currentSettings!);
+      if (_intentionalStop ||
+          generation != _generation ||
+          _currentSettings == null) {
+        return;
       }
+      _reconnectAttempts++;
+      _connect(_currentSettings!, generation);
     });
   }
 
   @override
   Future<void> stop() async {
     _intentionalStop = true;
+    _generation++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
 
+    await _subscription?.cancel();
+    _subscription = null;
+
+    final socket = _socket;
+    _socket = null;
     try {
-      await _socket?.close();
+      socket?.destroy();
     } catch (e) {
       debugPrint('[TcpClientTransmitter] error closing socket: $e');
     }
-    _socket = null;
 
     setClientCount(0);
     setRunning(false);
@@ -101,30 +138,25 @@ class TcpClientTransmitter extends BaseTransmitter {
   }
 
   @override
-  Future<void> send(String data) async {
-    if (!isRunning || _socket == null) return;
-
-    try {
-      _socket!.add(utf8.encode(data));
-      await _socket!.flush();
-      recordSuccessfulSend();
-    } catch (_) {
-      _handleDisconnect();
-    }
-  }
+  Future<SendOutcome> send(String data) => sendMultiple([data]);
 
   @override
-  Future<void> sendMultiple(List<String> dataList) async {
-    if (!isRunning || _socket == null || dataList.isEmpty) return;
+  Future<SendOutcome> sendMultiple(List<String> dataList) async {
+    final socket = _socket;
+    if (!isRunning || socket == null) return SendOutcome.notReady;
+    if (dataList.isEmpty) return SendOutcome.notReady;
 
     try {
       for (final data in dataList) {
-        _socket!.add(utf8.encode(data));
+        socket.add(utf8.encode(data));
       }
-      await _socket!.flush();
+      await socket.flush();
       recordSuccessfulSend();
-    } catch (_) {
-      _handleDisconnect();
+      return SendOutcome.accepted;
+    } catch (e) {
+      debugPrint('[TcpClientTransmitter] send failed: $e');
+      _handleDisconnect(socket);
+      return SendOutcome.failed;
     }
   }
 }

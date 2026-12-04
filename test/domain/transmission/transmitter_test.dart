@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opengps_nmea/core/constants/app_constants.dart';
+import 'package:opengps_nmea/core/errors/app_errors.dart';
+import 'package:opengps_nmea/domain/models/app_settings.dart';
+import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/socket_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/tcp_client_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/udp_client_transmitter.dart';
@@ -165,25 +168,31 @@ void main() {
       tx.dispose();
     });
 
-    test('defaults to SocketTransmitter for unknown preset', () {
-      final tx = createTransmitter(999);
-      expect(tx, isA<SocketTransmitter>());
-      tx.dispose();
+    test('fails closed for an unknown preset', () {
+      expect(
+        () => createTransmitter(999),
+        throwsA(isA<UnsupportedConnectionMethodError>()),
+      );
     });
   });
 
   group('BaseTransmitter', () {
-    test('send without start is a no-op', () async {
+    test('send before start reports notReady', () async {
       final tx = SocketTransmitter();
-      await tx.send('test');
+      expect(await tx.send('test'), SendOutcome.notReady);
       expect(tx.isRunning, isFalse);
       tx.dispose();
     });
 
-    test('sendMultiple delegates to send', () async {
+    test('sendMultiple before start reports notReady', () async {
       final tx = SocketTransmitter();
-      await tx.sendMultiple(['a', 'b', 'c']);
-      expect(tx.isRunning, isFalse);
+      expect(await tx.sendMultiple(['a', 'b']), SendOutcome.notReady);
+      tx.dispose();
+    });
+
+    test('an empty batch is not a successful send', () async {
+      final tx = SocketTransmitter();
+      expect(await tx.sendMultiple([]), SendOutcome.notReady);
       tx.dispose();
     });
 
@@ -223,6 +232,43 @@ void main() {
       tx.decrementClientCount();
       expect(tx.connectedClientCount, equals(0));
       tx.dispose();
+    });
+  });
+
+  group('DatagramTransmitter', () {
+    test('does not invent a recipient count', () {
+      final tx = UdpClientTransmitter();
+      expect(tx.tracksRecipients, isFalse);
+      expect(tx.connectedClientCount, 0);
+      tx.dispose();
+    });
+  });
+
+  group('broadcastAddressFor', () {
+    test('derives the directed broadcast for a /24', () {
+      expect(broadcastAddressFor('192.168.1.10').address, '192.168.1.255');
+    });
+
+    test('keeps an explicit broadcast address', () {
+      expect(broadcastAddressFor('192.168.1.255').address, '192.168.1.255');
+      expect(
+        broadcastAddressFor('255.255.255.255').address,
+        '255.255.255.255',
+      );
+    });
+
+    test('rejects IPv6', () {
+      expect(
+        () => broadcastAddressFor('ff02::1'),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+
+    test('rejects a malformed address', () {
+      expect(
+        () => broadcastAddressFor('not-an-address'),
+        throwsA(isA<ArgumentError>()),
+      );
     });
   });
 }

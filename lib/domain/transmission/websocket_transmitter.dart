@@ -1,20 +1,27 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 
+/// Streams frames to a WebSocket endpoint.
 class WebSocketTransmitter extends BaseTransmitter {
   WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _subscription;
   AppSettings? _currentSettings;
   bool _intentionalStop = false;
   Timer? _reconnectTimer;
-  // Clamp to [0, 5] → max delay = 1s * 2^5 = 32s, comfortably over the 30s cap.
   int _reconnectAttempts = 0;
+  int _generation = 0;
 
+  static const Duration _handshakeTimeout = Duration(seconds: 10);
   static const Duration _initialReconnectDelay = Duration(seconds: 1);
   static const Duration _maxReconnectDelay = Duration(seconds: 30);
+
+  @override
+  bool get tracksRecipients => true;
 
   @override
   Future<void> start(AppSettings settings) async {
@@ -23,34 +30,48 @@ class WebSocketTransmitter extends BaseTransmitter {
     _currentSettings = settings;
     _intentionalStop = false;
     _reconnectAttempts = 0;
-    await _connect(settings);
+    final generation = ++_generation;
+    await _connect(settings, generation);
   }
 
-  Future<void> _connect(AppSettings settings) async {
-    if (_intentionalStop) return;
+  Future<void> _connect(AppSettings settings, int generation) async {
+    if (_intentionalStop || generation != _generation) return;
     setStatus(TransmitterStatus.connecting);
 
     final url = _buildWebSocketUrl(settings);
-
+    WebSocketChannel channel;
     try {
-      _channel = WebSocketChannel.connect(Uri.parse(url));
-      setRunning(true);
-      setClientCount(1);
-      _reconnectAttempts = 0;
-      setStatus(TransmitterStatus.connected);
-
-      _channel!.stream.listen(
-        (_) {},
-        onError: (_) => _handleDisconnect(),
-        onDone: () => _handleDisconnect(),
-        cancelOnError: true,
-      );
-    } catch (_) {
+      channel = WebSocketChannel.connect(Uri.parse(url));
+      // `connect` is lazy: without awaiting `ready` the handshake could still
+      // fail after we reported success.
+      await channel.ready.timeout(_handshakeTimeout);
+    } catch (e) {
+      if (generation != _generation || _intentionalStop) return;
+      debugPrint('[WebSocketTransmitter] connection to $url failed: $e');
       setRunning(false);
       setClientCount(0);
       setStatus(TransmitterStatus.reconnecting);
-      _scheduleReconnect();
+      _scheduleReconnect(generation);
+      return;
     }
+
+    if (_intentionalStop || generation != _generation) {
+      await channel.sink.close();
+      return;
+    }
+
+    _channel = channel;
+    _reconnectAttempts = 0;
+    setRunning(true);
+    setClientCount(1);
+    setStatus(TransmitterStatus.connected);
+
+    _subscription = channel.stream.listen(
+      (_) {},
+      onError: (Object _) => _handleDisconnect(channel),
+      onDone: () => _handleDisconnect(channel),
+      cancelOnError: true,
+    );
   }
 
   String _buildWebSocketUrl(AppSettings settings) {
@@ -61,44 +82,63 @@ class WebSocketTransmitter extends BaseTransmitter {
       }
       return urlString;
     }
-    return 'ws://${settings.targetIpAddress}:${settings.websocketPort}';
+    final host = settings.targetIpAddress;
+    // IPv6 literals must be bracketed inside a URI.
+    final authority = host.contains(':') ? '[$host]' : host;
+    return 'ws://$authority:${settings.websocketPort}';
   }
 
-  void _handleDisconnect() {
+  void _handleDisconnect(WebSocketChannel channel) {
     if (_intentionalStop) return;
+    if (!identical(channel, _channel)) return;
 
     _channel = null;
+    _subscription?.cancel();
+    _subscription = null;
     setRunning(false);
     setClientCount(0);
     setStatus(TransmitterStatus.reconnecting);
-    _scheduleReconnect();
+    _scheduleReconnect(_generation);
   }
 
-  void _scheduleReconnect() {
+  void _scheduleReconnect(int generation) {
     if (_intentionalStop || _currentSettings == null) return;
 
     _reconnectTimer?.cancel();
     final delayMs = _initialReconnectDelay.inMilliseconds *
         (1 << _reconnectAttempts.clamp(0, 5));
     final delay = Duration(milliseconds: delayMs);
-    final cappedDelay = delay > _maxReconnectDelay ? _maxReconnectDelay : delay;
+    final cappedDelay =
+        delay > _maxReconnectDelay ? _maxReconnectDelay : delay;
 
     _reconnectTimer = Timer(cappedDelay, () {
-      if (!_intentionalStop && _currentSettings != null) {
-        _reconnectAttempts++;
-        _connect(_currentSettings!);
+      if (_intentionalStop ||
+          generation != _generation ||
+          _currentSettings == null) {
+        return;
       }
+      _reconnectAttempts++;
+      _connect(_currentSettings!, generation);
     });
   }
 
   @override
   Future<void> stop() async {
     _intentionalStop = true;
+    _generation++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
 
-    await _channel?.sink.close();
+    await _subscription?.cancel();
+    _subscription = null;
+
+    final channel = _channel;
     _channel = null;
+    try {
+      await channel?.sink.close();
+    } catch (e) {
+      debugPrint('[WebSocketTransmitter] error closing channel: $e');
+    }
 
     setClientCount(0);
     setRunning(false);
@@ -106,14 +146,19 @@ class WebSocketTransmitter extends BaseTransmitter {
   }
 
   @override
-  Future<void> send(String data) async {
-    if (!isRunning || _channel == null) return;
+  Future<SendOutcome> send(String data) async {
+    final channel = _channel;
+    if (!isRunning || channel == null) return SendOutcome.notReady;
 
     try {
-      _channel!.sink.add(data);
+      channel.sink.add(data);
       recordSuccessfulSend();
-    } catch (_) {
-      _handleDisconnect();
+      // Local acceptance only; a WebSocket sink provides no delivery ack.
+      return SendOutcome.accepted;
+    } catch (e) {
+      debugPrint('[WebSocketTransmitter] send failed: $e');
+      _handleDisconnect(channel);
+      return SendOutcome.failed;
     }
   }
 }

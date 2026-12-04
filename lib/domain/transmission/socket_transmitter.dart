@@ -9,16 +9,20 @@ import 'package:opengps_nmea/core/errors/app_errors.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 
+/// TCP server that accepts any number of receivers.
 class SocketTransmitter extends BaseTransmitter {
   ServerSocket? _serverSocket;
   final List<_ClientHandle> _clients = [];
   StreamSubscription<Socket>? _acceptSubscription;
   Timer? _keepaliveTimer;
 
-  static const Duration _keepaliveInterval =
-      Duration(seconds: DefaultSettings.tcpKeepaliveSeconds);
-  static const Duration _idleTimeout =
-      Duration(seconds: DefaultSettings.tcpIdleTimeoutSeconds);
+  /// Clients are only evicted after this much silence. It is derived from the
+  /// transmit interval so that a 30-minute update frequency cannot be mistaken
+  /// for a dead connection.
+  Duration _idleTimeout = const Duration(minutes: 5);
+
+  @override
+  bool get tracksRecipients => true;
 
   @override
   Future<void> start(AppSettings settings) async {
@@ -26,13 +30,20 @@ class SocketTransmitter extends BaseTransmitter {
     setStatus(TransmitterStatus.connecting);
 
     final port = settings.socketPort;
+    final interval =
+        TransmissionFrequencyPreset.fromIndex(settings.frequencyIndex);
+    _idleTimeout = interval > const Duration(minutes: 5)
+        ? interval * 3
+        : const Duration(minutes: 5);
 
     try {
+      // `shared: false` so a second bind fails loudly instead of silently
+      // creating a second listener on platforms that support SO_REUSEPORT.
       _serverSocket =
-          await ServerSocket.bind(InternetAddress.anyIPv4, port, shared: true);
+          await ServerSocket.bind(InternetAddress.anyIPv4, port);
       _acceptSubscription = _serverSocket!.listen(
         _handleClient,
-        onError: (error) {
+        onError: (Object error) {
           debugPrint('[SocketTransmitter] server error: $error');
           setRunning(false);
           setStatus(TransmitterStatus.error);
@@ -48,9 +59,10 @@ class SocketTransmitter extends BaseTransmitter {
     } on SocketException catch (e) {
       setStatus(TransmitterStatus.error);
       setRunning(false);
-      if (e.osError?.errorCode == 48 /* EADDRINUSE macOS */ ||
-          e.osError?.errorCode == 98 /* EADDRINUSE Linux */ ||
-          e.osError?.errorCode == 10048 /* WSAEADDRINUSE Windows */) {
+      final code = e.osError?.errorCode;
+      if (code == 48 /* EADDRINUSE macOS/iOS */ ||
+          code == 98 /* EADDRINUSE Linux */ ||
+          code == 10048 /* WSAEADDRINUSE Windows */) {
         throw PortInUseError(port, cause: e);
       }
       rethrow;
@@ -64,13 +76,16 @@ class SocketTransmitter extends BaseTransmitter {
 
     client.listen(
       (_) => handle.lastActivity = DateTime.now(),
-      onError: (_) => _removeClient(handle),
+      onError: (Object _) => _removeClient(handle),
       onDone: () => _removeClient(handle),
+      cancelOnError: true,
     );
   }
 
   void _removeClient(_ClientHandle handle) {
-    _clients.remove(handle);
+    // Only adjust the counter when the handle was actually present: onError
+    // and onDone can both fire for the same socket.
+    if (!_clients.remove(handle)) return;
     decrementClientCount();
     try {
       handle.socket.destroy();
@@ -81,20 +96,22 @@ class SocketTransmitter extends BaseTransmitter {
 
   void _startKeepalive() {
     _keepaliveTimer?.cancel();
-    _keepaliveTimer = Timer.periodic(_keepaliveInterval, (_) {
-      _evictIdleClients();
-    });
+    _keepaliveTimer = Timer.periodic(
+      const Duration(seconds: DefaultSettings.tcpKeepaliveSeconds),
+      (_) => _evictIdleClients(),
+    );
   }
 
   void _evictIdleClients() {
     final now = DateTime.now();
+    // Snapshot first: _removeClient mutates _clients.
     final stale = _clients
         .where((h) => now.difference(h.lastActivity) > _idleTimeout)
         .toList();
-    for (final h in stale) {
+    for (final handle in stale) {
       debugPrint('[SocketTransmitter] evicting idle client after '
-          '${now.difference(h.lastActivity).inSeconds}s');
-      _removeClient(h);
+          '${now.difference(handle.lastActivity).inSeconds}s');
+      _removeClient(handle);
     }
   }
 
@@ -106,12 +123,9 @@ class SocketTransmitter extends BaseTransmitter {
     await _acceptSubscription?.cancel();
     _acceptSubscription = null;
 
+    // Snapshot because _removeClient mutates the list.
     for (final handle in List.of(_clients)) {
-      try {
-        handle.socket.destroy();
-      } catch (e) {
-        debugPrint('[SocketTransmitter] error destroying client on stop: $e');
-      }
+      _removeClient(handle);
     }
     _clients.clear();
     setClientCount(0);
@@ -123,60 +137,38 @@ class SocketTransmitter extends BaseTransmitter {
   }
 
   @override
-  Future<void> send(String data) async {
-    if (!isRunning || _clients.isEmpty) return;
+  Future<SendOutcome> send(String data) => sendMultiple([data]);
 
-    final bytes = utf8.encode(data);
-    final deadHandles = <_ClientHandle>[];
-
-    for (final handle in _clients) {
-      try {
-        handle.socket.add(bytes);
-        await handle.socket.flush();
-        handle.lastActivity = DateTime.now();
-      } catch (e) {
-        debugPrint('[SocketTransmitter] error sending to client: $e');
-        deadHandles.add(handle);
-      }
-    }
-
-    for (final handle in deadHandles) {
-      _removeClient(handle);
-    }
-
-    if (deadHandles.length < _clients.length + deadHandles.length) {
-      recordSuccessfulSend();
-    }
-  }
-
-  /// Overridden for efficiency: write all messages before flushing each socket.
+  /// Writes every frame to every client, then flushes each socket once.
   @override
-  Future<void> sendMultiple(List<String> dataList) async {
-    if (!isRunning || _clients.isEmpty || dataList.isEmpty) return;
+  Future<SendOutcome> sendMultiple(List<String> dataList) async {
+    if (!isRunning) return SendOutcome.notReady;
+    if (dataList.isEmpty) return SendOutcome.notReady;
+    if (_clients.isEmpty) return SendOutcome.noRecipients;
 
     final bytesList = dataList.map(utf8.encode).toList();
-    final deadHandles = <_ClientHandle>[];
+    // Snapshot so a client connecting or disconnecting during the await below
+    // cannot modify the collection mid-iteration.
+    final targets = List.of(_clients);
+    var delivered = 0;
 
-    for (final handle in _clients) {
+    for (final handle in targets) {
       try {
         for (final bytes in bytesList) {
           handle.socket.add(bytes);
         }
         await handle.socket.flush();
         handle.lastActivity = DateTime.now();
+        delivered++;
       } catch (e) {
-        debugPrint('[SocketTransmitter] error in sendMultiple: $e');
-        deadHandles.add(handle);
+        debugPrint('[SocketTransmitter] error sending to client: $e');
+        _removeClient(handle);
       }
     }
 
-    for (final handle in deadHandles) {
-      _removeClient(handle);
-    }
-
-    if (deadHandles.length < _clients.length + deadHandles.length) {
-      recordSuccessfulSend();
-    }
+    if (delivered == 0) return SendOutcome.failed;
+    recordSuccessfulSend();
+    return SendOutcome.accepted;
   }
 }
 

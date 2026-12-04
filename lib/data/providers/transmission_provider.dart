@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/constants/app_constants.dart';
+import '../../core/errors/app_errors.dart';
 import '../../domain/models/app_settings.dart';
 import '../../domain/models/gps_position.dart';
 import '../../domain/models/sentence_log_entry.dart';
@@ -25,26 +26,41 @@ final transmitterFactoryProvider =
 // ── Transmission state ────────────────────────────────────────────────────────
 
 class TransmissionState {
+  /// Whether the user wants transmission to run. This is user intent, not a
+  /// report about the transport, so a failed start still shows OFF once the
+  /// failure has been handled.
   final bool isActive;
+
   final TransmitterStatus transmitterStatus;
+
+  /// Whether [clientCount] describes real peers (TCP/WebSocket) or is not
+  /// knowable (datagram transports).
+  final bool tracksRecipients;
+
   final int clientCount;
+
+  /// Frames the transport accepted for delivery, locally.
   final int totalTxCount;
-  final int totalRxCount;
+
+  /// Frames that were produced but not accepted (no recipients, not ready or
+  /// write failure).
+  final int undeliveredCount;
+
   final String? error;
   final DateTime? lastTxTime;
 
   const TransmissionState({
     this.isActive = false,
     this.transmitterStatus = TransmitterStatus.idle,
+    this.tracksRecipients = false,
     this.clientCount = 0,
     this.totalTxCount = 0,
-    this.totalRxCount = 0,
+    this.undeliveredCount = 0,
     this.error,
     this.lastTxTime,
   });
 
-  bool get isConnected =>
-      transmitterStatus == TransmitterStatus.connected;
+  bool get isConnected => transmitterStatus == TransmitterStatus.connected;
 
   bool get isReconnecting =>
       transmitterStatus == TransmitterStatus.reconnecting;
@@ -52,9 +68,10 @@ class TransmissionState {
   TransmissionState copyWith({
     bool? isActive,
     TransmitterStatus? transmitterStatus,
+    bool? tracksRecipients,
     int? clientCount,
     int? totalTxCount,
-    int? totalRxCount,
+    int? undeliveredCount,
     String? error,
     bool clearError = false,
     DateTime? lastTxTime,
@@ -62,9 +79,10 @@ class TransmissionState {
     return TransmissionState(
       isActive: isActive ?? this.isActive,
       transmitterStatus: transmitterStatus ?? this.transmitterStatus,
+      tracksRecipients: tracksRecipients ?? this.tracksRecipients,
       clientCount: clientCount ?? this.clientCount,
       totalTxCount: totalTxCount ?? this.totalTxCount,
-      totalRxCount: totalRxCount ?? this.totalRxCount,
+      undeliveredCount: undeliveredCount ?? this.undeliveredCount,
       error: clearError ? null : (error ?? this.error),
       lastTxTime: lastTxTime ?? this.lastTxTime,
     );
@@ -75,22 +93,27 @@ class TransmissionState {
 
 const int _maxLogEntries = 50;
 
-/// Live rolling log of the last [_maxLogEntries] transmitted sentences.
+/// Rolling log of the last [_maxLogEntries] transmitted frames.
 class SentenceLogNotifier extends Notifier<List<SentenceLogEntry>> {
   @override
   List<SentenceLogEntry> build() => [];
 
-  void add(String sentence) {
+  /// Appends one or more frames with a single state update.
+  void addAll(Iterable<String> sentences, {DateTime? at}) {
+    final timestamp = at ?? DateTime.now();
     final queue = Queue<SentenceLogEntry>.from(state);
-    queue.addLast(SentenceLogEntry(
-      sentence: sentence.trim(),
-      timestamp: DateTime.now(),
-    ));
+    for (final sentence in sentences) {
+      final trimmed = sentence.trim();
+      if (trimmed.isEmpty) continue;
+      queue.addLast(SentenceLogEntry(sentence: trimmed, timestamp: timestamp));
+    }
     while (queue.length > _maxLogEntries) {
       queue.removeFirst();
     }
     state = queue.toList();
   }
+
+  void add(String sentence) => addAll([sentence]);
 
   void clear() => state = [];
 }
@@ -102,150 +125,287 @@ final sentenceLogProvider =
 
 // ── Transmission coordinator ──────────────────────────────────────────────────
 
+/// Owns the transmitter lifecycle.
+///
+/// Invariants:
+/// * `_desiredRunning` is the user's intent; it is the only thing a restart
+///   may consult. `stop()` clears it before anything else, so an in-flight
+///   restart can never bring transmission back.
+/// * Every session gets a generation number. Async continuations check it and
+///   bail out when a newer session exists, which keeps late socket connects,
+///   delayed starts and stale stream events from touching current state.
+/// * Sends are serialised and bounded to the newest observation: at most one
+///   write is in flight and at most one position waits behind it.
 class TransmissionCoordinator extends Notifier<TransmissionState> {
   BaseTransmitter? _transmitter;
   StreamSubscription<int>? _clientCountSubscription;
   StreamSubscription<TransmitterStatus>? _statusSubscription;
   Timer? _restartDebounce;
 
+  bool _desiredRunning = false;
+  int _generation = 0;
+  bool _sending = false;
+  GpsPosition? _pendingPosition;
+
   @override
   TransmissionState build() {
-    // Listen to the throttled transmission stream.
-    ref.listen(positionStreamProvider, (previous, next) {
-      if (!state.isActive) return;
-      next.whenData((pos) {
-        final settings = ref.read(appSettingsProvider);
-        final nmeaBuilder = ref.read(nmeaBuilderProvider);
-        final taipBuilder = ref.read(taipBuilderProvider);
-        _handlePosition(pos, settings, nmeaBuilder, taipBuilder);
+    ref.listen(positionStreamProvider, (_, next) {
+      next.whenData((position) {
+        if (!_desiredRunning) return;
+        _pendingPosition = position;
+        unawaited(_drain());
       });
     });
 
-    // Restart when settings change, capturing isActive at the moment of
-    // the change (not from _wasActive which could race).
     ref.listen(appSettingsProvider, (previous, next) {
-      if (previous == null || previous == next) return;
-      // Capture active state synchronously before any async gap.
-      final wasActive = state.isActive;
-      if (wasActive) {
+      if (previous == null) return;
+      if (_transportConfigChanged(previous, next) && _desiredRunning) {
         _scheduleRestart();
       }
     });
 
     ref.onDispose(() {
       _restartDebounce?.cancel();
-      _cleanup();
+      _restartDebounce = null;
+      _desiredRunning = false;
+      _generation++;
+      unawaited(_teardown());
     });
 
     return const TransmissionState();
   }
 
-  void _scheduleRestart() {
-    _restartDebounce?.cancel();
-    _restartDebounce = Timer(const Duration(milliseconds: 300), () async {
-      await stop();
-      await start();
-    });
-  }
+  // ── Public API ───────────────────────────────────────────────────────────
 
   Future<void> start() async {
-    if (state.isActive) return;
+    if (_desiredRunning) return;
+    _desiredRunning = true;
+    await _startSession();
+  }
 
+  Future<void> stop() async {
+    // Intent first: nothing scheduled may resurrect the session.
+    _desiredRunning = false;
+    _restartDebounce?.cancel();
+    _restartDebounce = null;
+    _pendingPosition = null;
+    _generation++;
+
+    await _teardown();
+    state = const TransmissionState();
+  }
+
+  /// Called from [AppLifecycleState.resumed]. Restarts only when the
+  /// transmitter is genuinely dead; a reconnect in progress keeps its backoff.
+  Future<void> verifyHealth() async {
+    if (!_desiredRunning) return;
+    final tx = _transmitter;
+    if (tx == null) {
+      await _startSession();
+      return;
+    }
+    if (!tx.isRunning && tx.status != TransmitterStatus.reconnecting) {
+      await _restart();
+    }
+  }
+
+  // ── Lifecycle internals ──────────────────────────────────────────────────
+
+  Future<void> _startSession() async {
+    final generation = ++_generation;
     final settings = ref.read(appSettingsProvider);
-    final factory = ref.read(transmitterFactoryProvider);
-    _transmitter = factory(settings.connectionMethodIndex);
+
+    BaseTransmitter transmitter;
+    try {
+      transmitter =
+          ref.read(transmitterFactoryProvider)(settings.connectionMethodIndex);
+    } catch (e) {
+      _failStart(describeTransmissionError(e), generation);
+      return;
+    }
+
+    _transmitter = transmitter;
+
+    // Subscribe before start: the transports emit their initial status and
+    // client count during start(), and broadcast streams do not replay.
+    _clientCountSubscription = transmitter.clientCountStream.listen((count) {
+      if (generation != _generation) return;
+      state = state.copyWith(clientCount: count);
+    });
+    _statusSubscription = transmitter.statusStream.listen((status) {
+      if (generation != _generation) return;
+      state = state.copyWith(transmitterStatus: status);
+    });
 
     state = state.copyWith(
       isActive: true,
       transmitterStatus: TransmitterStatus.connecting,
+      tracksRecipients: transmitter.tracksRecipients,
+      clientCount: 0,
       clearError: true,
     );
 
     try {
-      await _transmitter!.start(settings);
-
-      _clientCountSubscription =
-          _transmitter!.clientCountStream.listen((count) {
-        state = state.copyWith(clientCount: count);
-      });
-
-      _statusSubscription = _transmitter!.statusStream.listen((s) {
-        state = state.copyWith(transmitterStatus: s);
-      });
-
-      state = state.copyWith(
-        transmitterStatus: TransmitterStatus.connected,
-      );
+      await transmitter.start(settings);
     } catch (e) {
-      state = state.copyWith(
-        isActive: false,
-        transmitterStatus: TransmitterStatus.error,
-        error: e.toString(),
-      );
-      _cleanup();
+      if (generation != _generation) {
+        await _discard(transmitter);
+        return;
+      }
+      await _failStart(describeTransmissionError(e), generation);
+      return;
     }
+
+    if (generation != _generation || !_desiredRunning) {
+      // A stop (or a newer session) landed while start() was still running.
+      // The transport may have finished binding after cleanup, so close it
+      // here as well: the user's OFF must win over a late start.
+      await _discard(transmitter);
+      return;
+    }
+
+    // Report what the transport actually says instead of assuming success: a
+    // TCP client/WebSocket may have failed and scheduled a reconnect.
+    state = state.copyWith(
+      transmitterStatus: transmitter.status,
+      clientCount: transmitter.connectedClientCount,
+    );
   }
 
-  void _handlePosition(
-    GpsPosition pos,
-    AppSettings settings,
-    NmeaBuilder nmeaBuilder,
-    TaipBuilder taipBuilder,
-  ) {
+  Future<void> _failStart(String message, int generation) async {
+    if (generation != _generation) return;
+    _desiredRunning = false;
+    state = state.copyWith(
+      isActive: false,
+      transmitterStatus: TransmitterStatus.error,
+      tracksRecipients: false,
+      clientCount: 0,
+      error: message,
+    );
+    await _teardown();
+  }
+
+  /// Stops and disposes a transmitter that is no longer the current session.
+  Future<void> _discard(BaseTransmitter transmitter) async {
     try {
-      final List<String> messages;
-
-      if (settings.protocol == ProtocolType.taip) {
-        messages = taipBuilder.buildAllEnabled(pos, settings);
-      } else {
-        messages = nmeaBuilder.buildAllEnabled(pos, settings);
-      }
-
-      if (messages.isEmpty) return;
-
-      // NmeaBuilder.buildAllEnabled owns the bundling logic — just send as-is.
-      _transmitter?.sendMultiple(messages);
-
-      // Log sentences for the live preview.
-      final log = ref.read(sentenceLogProvider.notifier);
-      for (final m in messages) {
-        log.add(m);
-      }
-
-      state = state.copyWith(
-        totalTxCount: state.totalTxCount + messages.length,
-        lastTxTime: DateTime.now(),
-        clearError: true, // clear any previous error on success
-      );
+      await transmitter.stop();
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      debugPrint('[TransmissionCoordinator] late stop failed: $e');
     }
+    transmitter.dispose();
   }
 
-  Future<void> stop() async {
-    _cleanup();
-    state = const TransmissionState();
+  Future<void> _restart() async {
+    if (!_desiredRunning) return;
+    await _teardown();
+    if (!_desiredRunning) return;
+    await _startSession();
   }
 
-  void _cleanup() {
-    _clientCountSubscription?.cancel();
+  void _scheduleRestart() {
+    _restartDebounce?.cancel();
+    _restartDebounce = Timer(const Duration(milliseconds: 300), () {
+      _restartDebounce = null;
+      unawaited(_restart());
+    });
+  }
+
+  Future<void> _teardown() async {
+    final clientSubscription = _clientCountSubscription;
+    final statusSubscription = _statusSubscription;
     _clientCountSubscription = null;
-    _statusSubscription?.cancel();
     _statusSubscription = null;
-    _transmitter?.stop();
-    _transmitter?.dispose();
+    await clientSubscription?.cancel();
+    await statusSubscription?.cancel();
+
+    final transmitter = _transmitter;
     _transmitter = null;
+    if (transmitter == null) return;
+
+    try {
+      await transmitter.stop();
+    } catch (e) {
+      // Cleanup must never fail the caller; the session is being discarded.
+      debugPrint('[TransmissionCoordinator] stop failed: $e');
+    }
+    transmitter.dispose();
   }
 
-  /// Called from [AppLifecycleState.resumed] — verifies the transmitter is
-  /// still healthy and restarts it if not.
-  Future<void> verifyHealth() async {
-    if (!state.isActive) return;
-    final tx = _transmitter;
-    if (tx == null || !tx.isRunning) {
-      await stop();
-      await start();
+  // ── Sending ─────────────────────────────────────────────────────────────
+
+  /// Drains the single-slot queue, one write at a time.
+  Future<void> _drain() async {
+    if (_sending) return;
+    _sending = true;
+    final generation = _generation;
+    try {
+      while (_pendingPosition != null &&
+          _desiredRunning &&
+          generation == _generation) {
+        final position = _pendingPosition!;
+        _pendingPosition = null;
+        await _dispatch(position, generation);
+      }
+    } finally {
+      _sending = false;
     }
+  }
+
+  Future<void> _dispatch(GpsPosition position, int generation) async {
+    final transmitter = _transmitter;
+    if (transmitter == null) return;
+
+    final settings = ref.read(appSettingsProvider);
+    final List<String> messages;
+    try {
+      messages = settings.protocol == ProtocolType.taip
+          ? ref.read(taipBuilderProvider).buildAllEnabled(position, settings)
+          : ref.read(nmeaBuilderProvider).buildAllEnabled(position, settings);
+    } catch (e) {
+      state = state.copyWith(error: 'Could not encode position: $e');
+      return;
+    }
+
+    if (messages.isEmpty) return;
+
+    final outcome = await transmitter.sendMultiple(messages);
+    if (generation != _generation || !_desiredRunning) return;
+
+    switch (outcome) {
+      case SendOutcome.accepted:
+        ref.read(sentenceLogProvider.notifier).addAll(messages);
+        state = state.copyWith(
+          totalTxCount: state.totalTxCount + messages.length,
+          lastTxTime: DateTime.now(),
+          clearError: true,
+        );
+      case SendOutcome.noRecipients:
+      case SendOutcome.notReady:
+        state = state.copyWith(
+          undeliveredCount: state.undeliveredCount + messages.length,
+        );
+      case SendOutcome.failed:
+        state = state.copyWith(
+          undeliveredCount: state.undeliveredCount + messages.length,
+          error: 'Could not send ${messages.length} frame(s); '
+              'check the connection.',
+        );
+    }
+  }
+
+  /// Only connection-affecting changes require a transport restart. Toggling a
+  /// sentence, the theme or the display format must not drop the connection.
+  static bool _transportConfigChanged(AppSettings previous, AppSettings next) {
+    return previous.connectionMethodIndex != next.connectionMethodIndex ||
+        previous.socketPort != next.socketPort ||
+        previous.targetIpAddress != next.targetIpAddress ||
+        previous.targetPort != next.targetPort ||
+        previous.multicastGroupAddress != next.multicastGroupAddress ||
+        previous.websocketPort != next.websocketPort ||
+        previous.websocketUrl != next.websocketUrl ||
+        previous.networkIndex != next.networkIndex ||
+        // The TCP server derives its idle timeout from the update frequency.
+        previous.frequencyIndex != next.frequencyIndex;
   }
 }
 
@@ -253,3 +413,9 @@ final transmissionCoordinatorProvider =
     NotifierProvider<TransmissionCoordinator, TransmissionState>(
   TransmissionCoordinator.new,
 );
+
+/// Maps start failures onto text a user can act on.
+String describeTransmissionError(Object error) {
+  if (error is AppError) return error.message;
+  return 'Could not start transmission: $error';
+}

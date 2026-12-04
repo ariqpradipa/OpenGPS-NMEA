@@ -64,6 +64,16 @@ class InvalidAddressError extends AppError {
         );
 }
 
+class UnsupportedConnectionMethodError extends AppError {
+  UnsupportedConnectionMethodError(int index, {Object? cause})
+      : super(
+          'Unknown connection method ($index). Reset the connection settings '
+          'in Settings → Connection.',
+          code: 'UNSUPPORTED_CONNECTION_METHOD',
+          cause: cause,
+        );
+}
+
 class InvalidPortError extends AppError {
   final int port;
 
