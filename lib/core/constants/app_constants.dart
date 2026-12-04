@@ -104,10 +104,12 @@ abstract class DefaultSettings {
   static const int tcpIdleTimeoutSeconds = 120;
 }
 
-/// Centralized key names for [SharedPreferences] storage.
+/// Storage key names.
 ///
-/// Using a single constant per key ensures that a typo cannot silently
-/// fall through to a default value, losing user data.
+/// Settings themselves are stored in one JSON document (see
+/// [SettingsRepository]); these constants are still needed for the
+/// connection-profile list and to migrate installations that used the previous
+/// per-key layout.
 abstract class SettingsKeys {
   static const String protocolIndex = 'protocolIndex';
   static const String connectionMethodIndex = 'connectionMethodIndex';

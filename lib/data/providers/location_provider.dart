@@ -40,11 +40,6 @@ final settingsLoadStateProvider = Provider<SettingsLoadState>((ref) {
   return SettingsLoadState.loading;
 });
 
-/// True once the settings document has been read from storage.
-final settingsReadyProvider = Provider<bool>(
-  (ref) => ref.watch(settingsLoadStateProvider) == SettingsLoadState.ready,
-);
-
 /// The settings document could not be read; the app runs on defaults.
 final settingsLoadErrorProvider = Provider<Object?>(
   (ref) => ref.watch(settingsRepositoryProvider).error,

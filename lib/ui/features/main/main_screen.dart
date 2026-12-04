@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,6 +61,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final networkInfo = ref.watch(networkInfoProvider);
     final txState = ref.watch(transmissionCoordinatorProvider);
     final settingsState = ref.watch(settingsLoadStateProvider);
+    final settingsError = ref.watch(settingsLoadErrorProvider);
     final passwordHash = ref.watch(
       appSettingsProvider.select((s) => s.passwordHash),
     );
@@ -118,6 +120,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
           else if (settingsState == SettingsLoadState.failed)
             _SettingsLoadErrorCard(
               onRetry: () => ref.invalidate(settingsRepositoryProvider),
+              debugMessage: kDebugMode ? '$settingsError' : null,
             )
           else ...[
             _buildToggleCard(txState.isActive, txState),
@@ -285,8 +288,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
 class _SettingsLoadErrorCard extends StatelessWidget {
   final VoidCallback onRetry;
+  final String? debugMessage;
 
-  const _SettingsLoadErrorCard({required this.onRetry});
+  const _SettingsLoadErrorCard({required this.onRetry, this.debugMessage});
 
   @override
   Widget build(BuildContext context) {
@@ -312,6 +316,17 @@ class _SettingsLoadErrorCard extends StatelessWidget {
               'The app is running with default settings and changes may not '
               'be saved.',
             ),
+            if (debugMessage != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                debugMessage!,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  color: colorScheme.error,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             FilledButton.tonal(
               onPressed: onRetry,
