@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -59,7 +60,6 @@ void main() {
         overrides: [
           settingsReadyProvider.overrideWithValue(true),
           lastKnownPositionProvider.overrideWithValue(null),
-          locationPermissionErrorProvider.overrideWith((ref) => null),
           networkInfoProvider.overrideWith(
               (ref) async => const NetworkInfo(isHotspotActive: false)),
           appSettingsProvider.overrideWith(
@@ -76,7 +76,6 @@ void main() {
         overrides: [
           settingsReadyProvider.overrideWithValue(true),
           lastKnownPositionProvider.overrideWithValue(null),
-          locationPermissionErrorProvider.overrideWith((ref) => null),
           networkInfoProvider.overrideWith(
               (ref) async => const NetworkInfo(isHotspotActive: false)),
           appSettingsProvider.overrideWith(
@@ -94,7 +93,6 @@ void main() {
         overrides: [
           settingsReadyProvider.overrideWithValue(true),
           lastKnownPositionProvider.overrideWithValue(pos),
-          locationPermissionErrorProvider.overrideWith((ref) => null),
           networkInfoProvider.overrideWith(
               (ref) async => const NetworkInfo(isHotspotActive: false)),
           appSettingsProvider.overrideWith(
@@ -114,7 +112,7 @@ void main() {
           settingsReadyProvider.overrideWithValue(true),
           lastKnownPositionProvider.overrideWithValue(null),
           locationPermissionErrorProvider.overrideWith(
-              (ref) => 'Location permission denied.'),
+              () => _FakePermissionErrorNotifier('Location permission denied.')),
           networkInfoProvider.overrideWith(
               (ref) async => const NetworkInfo(isHotspotActive: false)),
           appSettingsProvider.overrideWith(
@@ -132,7 +130,6 @@ void main() {
         overrides: [
           settingsReadyProvider.overrideWithValue(false),
           lastKnownPositionProvider.overrideWithValue(null),
-          locationPermissionErrorProvider.overrideWith((ref) => null),
           networkInfoProvider.overrideWith(
               (ref) async => const NetworkInfo(isHotspotActive: false)),
           appSettingsProvider.overrideWith(
@@ -149,7 +146,6 @@ void main() {
         overrides: [
           settingsReadyProvider.overrideWithValue(true),
           lastKnownPositionProvider.overrideWithValue(null),
-          locationPermissionErrorProvider.overrideWith((ref) => null),
           networkInfoProvider.overrideWith(
               (ref) async => const NetworkInfo(isHotspotActive: false)),
           appSettingsProvider.overrideWith(
@@ -168,8 +164,7 @@ void main() {
           overrides: [
             settingsReadyProvider.overrideWithValue(true),
             lastKnownPositionProvider.overrideWithValue(null),
-            locationPermissionErrorProvider.overrideWith((ref) => null),
-            networkInfoProvider.overrideWith(
+              networkInfoProvider.overrideWith(
                 (ref) async => const NetworkInfo(isHotspotActive: false)),
             appSettingsProvider.overrideWith(() =>
                 _FakeSettingsNotifier(AppSettings.defaults().copyWith(highContrast: true))),
@@ -189,6 +184,14 @@ void main() {
 }
 
 // ── Fake notifier ─────────────────────────────────────────────────────────────
+
+class _FakePermissionErrorNotifier extends LocationPermissionErrorNotifier {
+  _FakePermissionErrorNotifier(this._value);
+  final String? _value;
+
+  @override
+  String? build() => _value;
+}
 
 class _FakeSettingsNotifier extends AppSettingsNotifier {
   final AppSettings _settings;

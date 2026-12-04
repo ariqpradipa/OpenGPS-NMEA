@@ -7,7 +7,7 @@ part 'connection_profile.g.dart';
 
 /// A saved connection preset that can be quickly switched to.
 @freezed
-class ConnectionProfile with _$ConnectionProfile {
+abstract class ConnectionProfile with _$ConnectionProfile {
   const factory ConnectionProfile({
     required String id,
     required String name,

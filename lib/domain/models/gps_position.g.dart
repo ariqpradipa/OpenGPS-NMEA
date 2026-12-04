@@ -6,21 +6,20 @@ part of 'gps_position.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-_$GpsPositionImpl _$$GpsPositionImplFromJson(Map<String, dynamic> json) =>
-    _$GpsPositionImpl(
-      latitude: (json['latitude'] as num).toDouble(),
-      longitude: (json['longitude'] as num).toDouble(),
-      altitude: (json['altitude'] as num?)?.toDouble(),
-      speed: (json['speed'] as num?)?.toDouble(),
-      heading: (json['heading'] as num?)?.toDouble(),
-      accuracy: (json['accuracy'] as num?)?.toDouble(),
-      timestamp: DateTime.parse(json['timestamp'] as String),
-      hasFix: json['hasFix'] as bool,
-      verticalAccuracy: (json['verticalAccuracy'] as num?)?.toDouble(),
-      headingAccuracy: (json['headingAccuracy'] as num?)?.toDouble(),
-    );
+_GpsPosition _$GpsPositionFromJson(Map<String, dynamic> json) => _GpsPosition(
+  latitude: (json['latitude'] as num).toDouble(),
+  longitude: (json['longitude'] as num).toDouble(),
+  altitude: (json['altitude'] as num?)?.toDouble(),
+  speed: (json['speed'] as num?)?.toDouble(),
+  heading: (json['heading'] as num?)?.toDouble(),
+  accuracy: (json['accuracy'] as num?)?.toDouble(),
+  timestamp: DateTime.parse(json['timestamp'] as String),
+  hasFix: json['hasFix'] as bool,
+  verticalAccuracy: (json['verticalAccuracy'] as num?)?.toDouble(),
+  headingAccuracy: (json['headingAccuracy'] as num?)?.toDouble(),
+);
 
-Map<String, dynamic> _$$GpsPositionImplToJson(_$GpsPositionImpl instance) =>
+Map<String, dynamic> _$GpsPositionToJson(_GpsPosition instance) =>
     <String, dynamic>{
       'latitude': instance.latitude,
       'longitude': instance.longitude,

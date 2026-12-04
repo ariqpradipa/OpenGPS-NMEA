@@ -263,7 +263,7 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<int>(
-                value: _methodIndex,
+                initialValue: _methodIndex,
                 decoration:
                     const InputDecoration(labelText: 'Connection Method'),
                 items: const [

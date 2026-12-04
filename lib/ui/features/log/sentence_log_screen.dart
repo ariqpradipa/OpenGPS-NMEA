@@ -26,7 +26,7 @@ class SentenceLogScreen extends ConsumerWidget {
             IconButton(
               tooltip: 'Share',
               icon: const Icon(Icons.share),
-              onPressed: () => _share(log),
+              onPressed: () => _share(context, log),
             ),
             IconButton(
               tooltip: 'Clear',
@@ -72,9 +72,30 @@ class SentenceLogScreen extends ConsumerWidget {
     );
   }
 
-  void _share(List<SentenceLogEntry> log) {
+  Future<void> _share(
+    BuildContext context,
+    List<SentenceLogEntry> log,
+  ) async {
     final text = log.map((e) => e.sentence).join('\n');
-    Share.share(text, subject: 'NMEA Sentence Log');
+    // iPad presents share sheets as popovers and requires an anchor rect.
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box == null
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: text,
+          subject: 'NMEA Sentence Log',
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not share the log: $e')),
+      );
+    }
   }
 }
 

@@ -6,16 +6,15 @@ part of 'network_info.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-_$NetworkInfoImpl _$$NetworkInfoImplFromJson(Map<String, dynamic> json) =>
-    _$NetworkInfoImpl(
-      wifiIp: json['wifiIp'] as String?,
-      cellularIp: json['cellularIp'] as String?,
-      hotspotIp: json['hotspotIp'] as String?,
-      hotspotSubnet: json['hotspotSubnet'] as String?,
-      isHotspotActive: json['isHotspotActive'] as bool,
-    );
+_NetworkInfo _$NetworkInfoFromJson(Map<String, dynamic> json) => _NetworkInfo(
+  wifiIp: json['wifiIp'] as String?,
+  cellularIp: json['cellularIp'] as String?,
+  hotspotIp: json['hotspotIp'] as String?,
+  hotspotSubnet: json['hotspotSubnet'] as String?,
+  isHotspotActive: json['isHotspotActive'] as bool,
+);
 
-Map<String, dynamic> _$$NetworkInfoImplToJson(_$NetworkInfoImpl instance) =>
+Map<String, dynamic> _$NetworkInfoToJson(_NetworkInfo instance) =>
     <String, dynamic>{
       'wifiIp': instance.wifiIp,
       'cellularIp': instance.cellularIp,

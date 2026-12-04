@@ -17,7 +17,7 @@ enum ProtocolType {
 }
 
 @freezed
-class AppSettings with _$AppSettings {
+abstract class AppSettings with _$AppSettings {
   const factory AppSettings({
     required int protocolIndex,
     required int connectionMethodIndex,

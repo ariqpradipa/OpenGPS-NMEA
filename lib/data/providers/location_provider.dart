@@ -90,7 +90,7 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   }
 
   Future<void> _persist() async {
-    final repo = ref.read(settingsRepositoryProvider).valueOrNull;
+    final repo = ref.read(settingsRepositoryProvider).value;
     if (repo == null) {
       // Repository not yet loaded — skip silently but log in debug.
       assert(false, '[AppSettingsNotifier] persist called before repo loaded');
@@ -190,7 +190,7 @@ class ConnectionProfilesNotifier
   }
 
   Future<void> _persist() async {
-    final repo = ref.read(settingsRepositoryProvider).valueOrNull;
+    final repo = ref.read(settingsRepositoryProvider).value;
     if (repo == null) return;
     await repo.setConnectionProfiles(state);
   }
@@ -218,7 +218,17 @@ GpsPosition _positionToGpsPosition(Position p) {
   );
 }
 
-final locationPermissionErrorProvider = StateProvider<String?>((ref) => null);
+class LocationPermissionErrorNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? message) => state = message;
+}
+
+final locationPermissionErrorProvider =
+    NotifierProvider<LocationPermissionErrorNotifier, String?>(
+  LocationPermissionErrorNotifier.new,
+);
 
 /// Raw position stream — no frequency throttling or static filtering.
 /// Useful for UI components (map, accuracy dot) that need every update.
@@ -227,19 +237,21 @@ final rawPositionStreamProvider = StreamProvider<GpsPosition>((ref) async* {
 
   final hasPermission = await locationService.checkAndRequestPermission();
   if (!hasPermission) {
-    ref.read(locationPermissionErrorProvider.notifier).state =
-        'Location permission denied. Grant access in Settings → OpenGPS-NMEA → Location.';
+    ref.read(locationPermissionErrorProvider.notifier).set(
+        'Location permission denied. Grant access in Settings → OpenGPS-NMEA → Location.',
+    );
     return;
   }
 
   final isEnabled = await locationService.isLocationServiceEnabled();
   if (!isEnabled) {
-    ref.read(locationPermissionErrorProvider.notifier).state =
-        'Location services are disabled. Enable in device Settings → Privacy → Location Services.';
+    ref.read(locationPermissionErrorProvider.notifier).set(
+        'Location services are disabled. Enable in device Settings → Privacy → Location Services.',
+    );
     return;
   }
 
-  ref.read(locationPermissionErrorProvider.notifier).state = null;
+  ref.read(locationPermissionErrorProvider.notifier).set(null);
 
   final settings = ref.watch(appSettingsProvider);
   final stream = locationService.getPositionStream(
@@ -253,35 +265,41 @@ final rawPositionStreamProvider = StreamProvider<GpsPosition>((ref) async* {
 
 /// Throttled + static-filtered stream used for transmission.
 /// Separate from [rawPositionStreamProvider] so UI consumers are unaffected.
-final positionStreamProvider = StreamProvider<GpsPosition>((ref) async* {
+final positionStreamProvider = StreamProvider<GpsPosition>((ref) {
   final settings = ref.watch(appSettingsProvider);
   final frequency = TransmissionFrequencyPreset.fromIndex(settings.frequencyIndex);
   final disableWhenStatic = settings.disableWhenStatic;
   final staticThreshold = settings.staticThresholdMeters;
 
   GpsPosition? lastEmitted;
+  final controller = StreamController<GpsPosition>();
 
-  await for (final gpsPos in ref.watch(rawPositionStreamProvider.stream)) {
-    if (disableWhenStatic && lastEmitted != null) {
-      final distance = Geolocator.distanceBetween(
-        lastEmitted.latitude,
-        lastEmitted.longitude,
-        gpsPos.latitude,
-        gpsPos.longitude,
-      );
-      if (distance < staticThreshold) continue;
-    }
+  ref.listen(rawPositionStreamProvider, (_, next) {
+    next.whenData((gpsPos) {
+      if (disableWhenStatic && lastEmitted != null) {
+        final distance = Geolocator.distanceBetween(
+          lastEmitted!.latitude,
+          lastEmitted!.longitude,
+          gpsPos.latitude,
+          gpsPos.longitude,
+        );
+        if (distance < staticThreshold) return;
+      }
 
-    if (frequency != Duration.zero) {
-      final elapsed = lastEmitted != null
-          ? gpsPos.timestamp.difference(lastEmitted.timestamp)
-          : frequency;
-      if (elapsed < frequency) continue;
-    }
+      if (frequency != Duration.zero) {
+        final elapsed = lastEmitted != null
+            ? gpsPos.timestamp.difference(lastEmitted!.timestamp)
+            : frequency;
+        if (elapsed < frequency) return;
+      }
 
-    lastEmitted = gpsPos;
-    yield gpsPos;
-  }
+      lastEmitted = gpsPos;
+      controller.add(gpsPos);
+    });
+  });
+
+  ref.onDispose(controller.close);
+  return controller.stream;
 });
 
 // ── Position tracker (last known / previous) ──────────────────────────────────

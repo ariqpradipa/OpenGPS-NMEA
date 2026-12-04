@@ -4,7 +4,7 @@ part 'gps_position.freezed.dart';
 part 'gps_position.g.dart';
 
 @freezed
-class GpsPosition with _$GpsPosition {
+abstract class GpsPosition with _$GpsPosition {
   const factory GpsPosition({
     required double latitude,
     required double longitude,

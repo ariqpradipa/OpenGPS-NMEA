@@ -4,7 +4,7 @@ part 'network_info.freezed.dart';
 part 'network_info.g.dart';
 
 @freezed
-class NetworkInfo with _$NetworkInfo {
+abstract class NetworkInfo with _$NetworkInfo {
   const factory NetworkInfo({
     String? wifiIp,
     String? cellularIp,

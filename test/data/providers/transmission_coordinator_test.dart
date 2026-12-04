@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opengps_nmea/core/constants/app_constants.dart';
 import 'package:opengps_nmea/data/providers/location_provider.dart';

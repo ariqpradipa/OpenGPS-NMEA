@@ -82,7 +82,7 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
     if (confirmed == true) {
-      final repo = ref.read(settingsRepositoryProvider).valueOrNull;
+      final repo = ref.read(settingsRepositoryProvider).value;
       if (repo != null) {
         await repo.resetToDefaults();
         ref
