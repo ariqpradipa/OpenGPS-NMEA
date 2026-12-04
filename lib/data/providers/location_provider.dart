@@ -1,14 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:network_info_plus/network_info_plus.dart' as net_info;
 
 import '../../core/constants/app_constants.dart';
+import '../../core/errors/app_errors.dart';
 import '../../domain/models/app_settings.dart';
 import '../../domain/models/connection_profile.dart';
 import '../../domain/models/gps_position.dart';
 import '../../domain/models/network_info.dart';
+import '../../domain/services/position_throttle.dart';
+import '../mappers/position_mapper.dart';
 import '../repositories/settings_repository.dart';
 import '../services/location_service.dart';
 
@@ -203,100 +205,55 @@ final connectionProfilesProvider =
 
 // ── GPS position stream ───────────────────────────────────────────────────────
 
-GpsPosition _positionToGpsPosition(Position p) {
-  return GpsPosition(
-    latitude: p.latitude,
-    longitude: p.longitude,
-    altitude: p.altitude,
-    speed: p.speed,
-    heading: p.heading,
-    accuracy: p.accuracy,
-    timestamp: p.timestamp,
-    hasFix: true,
-    verticalAccuracy: p.hasAltitudeAccuracy ? p.altitudeAccuracy : null,
-    headingAccuracy: p.hasHeadingAccuracy ? p.headingAccuracy : null,
-    verticalSpeed: p.hasVerticalSpeed ? p.verticalSpeed : null,
-    isMocked: p.isMocked,
-  );
-}
-
-class LocationPermissionErrorNotifier extends Notifier<String?> {
-  @override
-  String? build() => null;
-
-  void set(String? message) => state = message;
-}
-
-final locationPermissionErrorProvider =
-    NotifierProvider<LocationPermissionErrorNotifier, String?>(
-  LocationPermissionErrorNotifier.new,
-);
-
-/// Raw position stream — no frequency throttling or static filtering.
-/// Useful for UI components (map, accuracy dot) that need every update.
+/// Raw position stream: every usable sample, validated at the platform
+/// boundary and without rate limiting.
+///
+/// Failures are surfaced as typed [LocationPermissionDeniedError] /
+/// [LocationUnavailableError] values on the provider itself, so consumers can
+/// distinguish "no permission" from "no fix yet" without shared mutable state.
 final rawPositionStreamProvider = StreamProvider<GpsPosition>((ref) async* {
   final locationService = ref.watch(locationServiceProvider);
+  final accuracyPreset =
+      ref.watch(appSettingsProvider.select((s) => s.accuracyIndex));
 
-  final hasPermission = await locationService.checkAndRequestPermission();
-  if (!hasPermission) {
-    ref.read(locationPermissionErrorProvider.notifier).set(
-        'Location permission denied. Grant access in Settings → OpenGPS-NMEA → Location.',
-    );
-    return;
+  if (!await locationService.checkAndRequestPermission()) {
+    throw const LocationPermissionDeniedError();
+  }
+  if (!await locationService.isLocationServiceEnabled()) {
+    throw const LocationUnavailableError();
   }
 
-  final isEnabled = await locationService.isLocationServiceEnabled();
-  if (!isEnabled) {
-    ref.read(locationPermissionErrorProvider.notifier).set(
-        'Location services are disabled. Enable in device Settings → Privacy → Location Services.',
-    );
-    return;
-  }
-
-  ref.read(locationPermissionErrorProvider.notifier).set(null);
-
-  final settings = ref.watch(appSettingsProvider);
-  final stream = locationService.getPositionStream(
-    accuracyPreset: settings.accuracyIndex,
-  );
-
-  await for (final position in stream) {
-    yield _positionToGpsPosition(position);
+  await for (final position
+      in locationService.getPositionStream(accuracyPreset: accuracyPreset)) {
+    final mapped = mapPlatformPosition(position);
+    // Unusable samples (non-finite or out-of-range) are dropped rather than
+    // propagated: a receiver must never see an impossible coordinate.
+    if (mapped != null) yield mapped;
   }
 });
 
 /// Throttled + static-filtered stream used for transmission.
-/// Separate from [rawPositionStreamProvider] so UI consumers are unaffected.
+///
+/// Only the three settings that actually affect the filter are watched, so
+/// changing an unrelated preference no longer restarts the GPS subscription.
 final positionStreamProvider = StreamProvider<GpsPosition>((ref) {
-  final settings = ref.watch(appSettingsProvider);
-  final frequency = TransmissionFrequencyPreset.fromIndex(settings.frequencyIndex);
-  final disableWhenStatic = settings.disableWhenStatic;
-  final staticThreshold = settings.staticThresholdMeters;
+  final interval = ref.watch(appSettingsProvider.select(
+      (s) => TransmissionFrequencyPreset.fromIndex(s.frequencyIndex)));
+  final disableWhenStatic =
+      ref.watch(appSettingsProvider.select((s) => s.disableWhenStatic));
+  final staticThreshold =
+      ref.watch(appSettingsProvider.select((s) => s.staticThresholdMeters));
 
-  GpsPosition? lastEmitted;
+  final throttle = PositionThrottle(
+    interval: interval,
+    disableWhenStatic: disableWhenStatic,
+    staticThresholdMeters: staticThreshold,
+  );
   final controller = StreamController<GpsPosition>();
 
   ref.listen(rawPositionStreamProvider, (_, next) {
-    next.whenData((gpsPos) {
-      if (disableWhenStatic && lastEmitted != null) {
-        final distance = Geolocator.distanceBetween(
-          lastEmitted!.latitude,
-          lastEmitted!.longitude,
-          gpsPos.latitude,
-          gpsPos.longitude,
-        );
-        if (distance < staticThreshold) return;
-      }
-
-      if (frequency != Duration.zero) {
-        final elapsed = lastEmitted != null
-            ? gpsPos.timestamp.difference(lastEmitted!.timestamp)
-            : frequency;
-        if (elapsed < frequency) return;
-      }
-
-      lastEmitted = gpsPos;
-      controller.add(gpsPos);
+    next.whenData((position) {
+      if (throttle.shouldEmit(position)) controller.add(position);
     });
   });
 

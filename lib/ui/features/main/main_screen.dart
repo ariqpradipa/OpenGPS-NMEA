@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/errors/app_errors.dart';
 import '../../../core/utils/coordinate_formatter.dart';
 import '../../../data/providers/location_provider.dart';
 import '../../../data/providers/transmission_provider.dart';
@@ -292,18 +295,47 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
 // ── Position card ─────────────────────────────────────────────────────────────
 
-class _PositionCardWidget extends ConsumerWidget {
+class _PositionCardWidget extends ConsumerStatefulWidget {
   const _PositionCardWidget();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PositionCardWidget> createState() =>
+      _PositionCardWidgetState();
+}
+
+class _PositionCardWidgetState extends ConsumerState<_PositionCardWidget> {
+  Timer? _ageTicker;
+
+  @override
+  void initState() {
+    super.initState();
+    // The stream is event driven; without a ticker the age of the last fix
+    // would freeze on screen if the platform stops delivering updates.
+    _ageTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ageTicker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final pos = ref.watch(lastKnownPositionProvider);
+    // `select` limits rebuilds to changes of the error itself, so a 1 Hz
+    // position stream does not rebuild this card through the error path.
+    final locationError =
+        ref.watch(rawPositionStreamProvider.select((value) => value.error));
     final displayDecimalMinutes = ref.watch(
         appSettingsProvider.select((s) => s.displayDecimalMinutes));
     final speedUnitIndex =
         ref.watch(appSettingsProvider.select((s) => s.speedUnitIndex));
-    final permissionError = ref.watch(locationPermissionErrorProvider);
-    final hasPosition = pos != null && pos.hasFix;
+    final hasPosition = pos != null;
+    final stale = pos != null && pos.isStale();
+    final errorText = _describeLocationError(locationError);
 
     return Card(
       child: Padding(
@@ -317,15 +349,15 @@ class _PositionCardWidget extends ConsumerWidget {
                     style: TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w600)),
                 const Spacer(),
-                _AccuracyDotWidget(pos: pos),
+                _AccuracyDotWidget(pos: pos, stale: stale),
               ],
             ),
             const Divider(),
             AnimatedSwitcher(
               duration: Durations.short4,
-              child: permissionError != null
+              child: errorText != null && !hasPosition
                   ? Padding(
-                      key: const ValueKey('permission-error'),
+                      key: const ValueKey('location-error'),
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Column(
                         children: [
@@ -333,7 +365,7 @@ class _PositionCardWidget extends ConsumerWidget {
                               size: 32, color: Colors.orange),
                           const SizedBox(height: 8),
                           Text(
-                            permissionError,
+                            errorText,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                                 fontSize: 14, color: Colors.orange),
@@ -354,6 +386,7 @@ class _PositionCardWidget extends ConsumerWidget {
                       : _PositionData(
                           key: const ValueKey('position-data'),
                           pos: pos,
+                          stale: stale,
                           displayDecimalMinutes: displayDecimalMinutes,
                           speedUnitIndex: speedUnitIndex,
                         ),
@@ -365,34 +398,76 @@ class _PositionCardWidget extends ConsumerWidget {
   }
 }
 
+String? _describeLocationError(Object? error) {
+  if (error == null) return null;
+  if (error is LocationPermissionDeniedError) {
+    return 'Location permission denied. Grant access in Settings → '
+        'OpenGPS-NMEA → Location.';
+  }
+  if (error is LocationUnavailableError) {
+    return 'Location services are disabled. Enable them in Settings → '
+        'Privacy → Location Services.';
+  }
+  return 'Location unavailable: $error';
+}
+
 class _PositionData extends StatelessWidget {
   final GpsPosition pos;
+  final bool stale;
   final bool displayDecimalMinutes;
   final int speedUnitIndex;
 
   const _PositionData({
     super.key,
     required this.pos,
+    required this.stale,
     required this.displayDecimalMinutes,
     required this.speedUnitIndex,
   });
 
   @override
   Widget build(BuildContext context) {
-    final speedWidgets = _buildSpeedChips();
+    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (!pos.hasFix)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Reported location is too inaccurate to publish as a fix.',
+              style: TextStyle(fontSize: 13, color: Colors.orange),
+            ),
+          ),
+        if (stale)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Icon(Icons.history, size: 16, color: theme.colorScheme.error),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Last fix was ${_formatAge(pos.age())} ago. '
+                    'This position is no longer current.',
+                    style: TextStyle(
+                        fontSize: 13, color: theme.colorScheme.error),
+                  ),
+                ),
+              ],
+            ),
+          ),
         SelectableText(
           displayDecimalMinutes
               ? '${decimalToDecimalMinutesLatitude(pos.latitude, 4)}\n'
                   '${decimalToDecimalMinutesLongitude(pos.longitude, 4)}'
               : '${decimalToDmsLatitude(pos.latitude, 2)}\n'
                   '${decimalToDmsLongitude(pos.longitude, 2)}',
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'monospace',
             fontSize: 16,
             fontWeight: FontWeight.w500,
+            color: stale ? theme.colorScheme.onSurface.withAlpha(150) : null,
           ),
         ),
         const SizedBox(height: 12),
@@ -400,17 +475,20 @@ class _PositionData extends StatelessWidget {
           spacing: 12,
           runSpacing: 12,
           children: [
+            if (pos.isMocked)
+              const _ChipWidget(label: 'Source', value: 'Mock location'),
             if (pos.altitude != null)
               _ChipWidget(
                   label: 'Alt',
                   value: '${pos.altitude!.toStringAsFixed(1)} m'),
-            ...speedWidgets,
+            ..._buildSpeedChips(),
             if (pos.heading != null)
               _ChipWidget(
                 label: 'Course',
-                value:
-                    '${pos.heading!.toStringAsFixed(1)}° ${_headingToCardinal(pos.heading!)}',
+                value: '${pos.heading!.toStringAsFixed(1)}° '
+                    '${_headingToCardinal(pos.heading!)}',
               ),
+            _ChipWidget(label: 'Age', value: _formatAge(pos.age())),
           ],
         ),
       ],
@@ -419,7 +497,7 @@ class _PositionData extends StatelessWidget {
 
   List<Widget> _buildSpeedChips() {
     final speed = pos.speed;
-    if (speed == null) return [];
+    if (speed == null) return const [];
 
     switch (speedUnitIndex) {
       case SpeedUnitPreset.knots:
@@ -462,6 +540,14 @@ class _PositionData extends StatelessWidget {
     final index = ((heading + 11.25) / 22.5).floor() % 16;
     return cardinals[index];
   }
+}
+
+String _formatAge(Duration age) {
+  final seconds = age.inSeconds;
+  if (seconds < 0) return 'now';
+  if (seconds < 60) return '${seconds}s';
+  if (seconds < 3600) return '${(seconds / 60).floor()}m';
+  return '${(seconds / 3600).floor()}h';
 }
 
 // ── Supporting widgets ────────────────────────────────────────────────────────
@@ -507,8 +593,9 @@ class _StatusRowWidget extends StatelessWidget {
 
 class _AccuracyDotWidget extends StatelessWidget {
   final GpsPosition? pos;
+  final bool stale;
 
-  const _AccuracyDotWidget({required this.pos});
+  const _AccuracyDotWidget({required this.pos, required this.stale});
 
   @override
   Widget build(BuildContext context) {
@@ -520,6 +607,12 @@ class _AccuracyDotWidget extends StatelessWidget {
     if (p == null || !p.hasFix) {
       color = colorScheme.error;
       label = 'No fix';
+    } else if (stale) {
+      color = colorScheme.error;
+      label = 'Stale';
+    } else if (p.isMocked) {
+      color = colorScheme.tertiary;
+      label = 'Mock';
     } else if (p.accuracy != null && p.accuracy! <= 10) {
       color = colorScheme.primary;
       label = 'Good';

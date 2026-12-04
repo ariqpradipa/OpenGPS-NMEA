@@ -4,34 +4,39 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:opengps_nmea/core/errors/app_errors.dart';
 import 'package:opengps_nmea/data/providers/location_provider.dart';
-import 'package:opengps_nmea/data/providers/transmission_provider.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/models/gps_position.dart';
 import 'package:opengps_nmea/domain/models/network_info.dart';
 import 'package:opengps_nmea/ui/core/theme/app_theme.dart';
 import 'package:opengps_nmea/ui/features/main/main_screen.dart';
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-Widget _wrap(Widget child, {List<Override> overrides = const []}) {
+Widget _wrap(
+  Widget child, {
+  List<Override> overrides = const [],
+  Stream<GpsPosition> locationStream = const Stream<GpsPosition>.empty(),
+}) {
   final router = GoRouter(
     initialLocation: '/',
     routes: [
-      GoRoute(path: '/', builder: (_, __) => child),
+      GoRoute(path: '/', builder: (_, _) => child),
       GoRoute(
           path: '/settings',
-          builder: (_, __) => const Scaffold(body: Text('Settings'))),
+          builder: (_, _) => const Scaffold(body: Text('Settings'))),
+      GoRoute(path: '/log', builder: (_, _) => const Scaffold(body: Text('Log'))),
       GoRoute(
-          path: '/log',
-          builder: (_, __) => const Scaffold(body: Text('Log'))),
-      GoRoute(
-          path: '/lock',
-          builder: (_, __) => const Scaffold(body: Text('Lock'))),
+          path: '/lock', builder: (_, _) => const Scaffold(body: Text('Lock'))),
     ],
   );
 
   return ProviderScope(
-    overrides: overrides,
+    overrides: [
+      rawPositionStreamProvider.overrideWith((ref) => locationStream),
+      ...overrides,
+    ],
     child: MaterialApp.router(
       theme: AppTheme.lowContrast,
       routerConfig: router,
@@ -39,16 +44,36 @@ Widget _wrap(Widget child, {List<Override> overrides = const []}) {
   );
 }
 
-GpsPosition _validPos() => GpsPosition(
+GpsPosition _validPos({
+  DateTime? timestamp,
+  bool isMocked = false,
+  bool hasFix = true,
+}) =>
+    GpsPosition(
       latitude: 48.43262,
       longitude: 17.0045,
       altitude: 100.0,
       speed: 5.0,
       heading: 90.0,
       accuracy: 5.0,
-      timestamp: DateTime.utc(2024, 6, 15, 12, 0, 0),
-      hasFix: true,
+      timestamp: timestamp ?? DateTime.now(),
+      hasFix: hasFix,
+      isMocked: isMocked,
     );
+
+List<Override> _overrides({
+  GpsPosition? position,
+  String? passwordHash,
+}) =>
+    [
+      settingsReadyProvider.overrideWithValue(true),
+      lastKnownPositionProvider.overrideWithValue(position),
+      networkInfoProvider.overrideWith(
+          (ref) async => const NetworkInfo(isHotspotActive: false)),
+      appSettingsProvider.overrideWith(
+          () => _FakeSettingsNotifier(
+              AppSettings.defaults().copyWith(passwordHash: passwordHash))),
+    ];
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -57,14 +82,7 @@ void main() {
     testWidgets('shows app title', (tester) async {
       await tester.pumpWidget(_wrap(
         const MainScreen(),
-        overrides: [
-          settingsReadyProvider.overrideWithValue(true),
-          lastKnownPositionProvider.overrideWithValue(null),
-          networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false)),
-          appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults())),
-        ],
+        overrides: _overrides(),
       ));
       await tester.pump();
       expect(find.text('OpenGPS-NMEA'), findsOneWidget);
@@ -73,58 +91,69 @@ void main() {
     testWidgets('shows No Fix when position is null', (tester) async {
       await tester.pumpWidget(_wrap(
         const MainScreen(),
-        overrides: [
-          settingsReadyProvider.overrideWithValue(true),
-          lastKnownPositionProvider.overrideWithValue(null),
-          networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false)),
-          appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults())),
-        ],
+        overrides: _overrides(),
       ));
-      await tester.pumpAndSettle();
+      await tester.pump();
+
       expect(find.text('No Fix'), findsOneWidget);
     });
 
-    testWidgets('shows position data when fix is acquired', (tester) async {
-      final pos = _validPos();
-      await tester.pumpWidget(_wrap(
-        const MainScreen(),
-        overrides: [
-          settingsReadyProvider.overrideWithValue(true),
-          lastKnownPositionProvider.overrideWithValue(pos),
-          networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false)),
-          appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults())),
-        ],
-      ));
-      await tester.pumpAndSettle();
-      // Position card should show coordinates
-      expect(find.textContaining('48'), findsWidgets);
-      expect(find.text('No Fix'), findsNothing);
-    });
-
-    testWidgets('shows permission error when location denied', (tester) async {
-      await tester.pumpWidget(_wrap(
-        const MainScreen(),
-        overrides: [
-          settingsReadyProvider.overrideWithValue(true),
-          lastKnownPositionProvider.overrideWithValue(null),
-          locationPermissionErrorProvider.overrideWith(
-              () => _FakePermissionErrorNotifier('Location permission denied.')),
-          networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false)),
-          appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults())),
-        ],
-      ));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('denied'), findsOneWidget);
-    });
-
-    testWidgets('shows loading spinner when settings not ready',
+    testWidgets('shows coordinates when a position is available',
         (tester) async {
+      await tester.pumpWidget(_wrap(
+        const MainScreen(),
+        overrides: _overrides(position: _validPos()),
+      ));
+      await tester.pump();
+
+      expect(find.text('No Fix'), findsNothing);
+      expect(find.textContaining('48°'), findsOneWidget);
+      expect(find.text('Good'), findsOneWidget);
+    });
+
+    testWidgets('marks an old position as stale instead of current',
+        (tester) async {
+      await tester.pumpWidget(_wrap(
+        const MainScreen(),
+        overrides: _overrides(
+          position: _validPos(
+            timestamp: DateTime.now().subtract(const Duration(minutes: 5)),
+          ),
+        ),
+      ));
+      await tester.pump();
+
+      expect(find.text('Stale'), findsOneWidget);
+      expect(find.textContaining('no longer current'), findsOneWidget);
+    });
+
+    testWidgets('labels a simulated position', (tester) async {
+      await tester.pumpWidget(_wrap(
+        const MainScreen(),
+        overrides: _overrides(position: _validPos(isMocked: true)),
+      ));
+      await tester.pump();
+
+      expect(find.text('Mock'), findsOneWidget);
+      expect(find.textContaining('Mock location', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('explains a denied permission through the stream error',
+        (tester) async {
+      await tester.pumpWidget(_wrap(
+        const MainScreen(),
+        overrides: _overrides(),
+        locationStream: Stream<GpsPosition>.error(
+          const LocationPermissionDeniedError(),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.textContaining('Location permission denied'), findsOneWidget);
+    });
+
+    testWidgets('shows loading state until settings are ready', (tester) async {
       await tester.pumpWidget(_wrap(
         const MainScreen(),
         overrides: [
@@ -137,60 +166,42 @@ void main() {
         ],
       ));
       await tester.pump();
+
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Status'), findsNothing);
     });
 
-    testWidgets('toggle switch calls start on coordinator', (tester) async {
+    testWidgets('opens settings directly when no password is configured',
+        (tester) async {
       await tester.pumpWidget(_wrap(
         const MainScreen(),
-        overrides: [
-          settingsReadyProvider.overrideWithValue(true),
-          lastKnownPositionProvider.overrideWithValue(null),
-          networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false)),
-          appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults())),
-        ],
+        overrides: _overrides(),
       ));
-      await tester.pumpAndSettle();
+      await tester.pump();
 
-      // Initially Off
-      expect(find.text('Off'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Settings'), findsOneWidget);
     });
 
-    testWidgets('high-contrast theme applies correct background', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsReadyProvider.overrideWithValue(true),
-            lastKnownPositionProvider.overrideWithValue(null),
-              networkInfoProvider.overrideWith(
-                (ref) async => const NetworkInfo(isHotspotActive: false)),
-            appSettingsProvider.overrideWith(() =>
-                _FakeSettingsNotifier(AppSettings.defaults().copyWith(highContrast: true))),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.highContrast,
-            home: const MainScreen(),
-          ),
-        ),
-      );
+    testWidgets('routes through the lock screen when a password is set',
+        (tester) async {
+      await tester.pumpWidget(_wrap(
+        const MainScreen(),
+        overrides: _overrides(passwordHash: 'abc123'),
+      ));
       await tester.pump();
-      // High contrast scaffold background should be white
-      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-      expect(scaffold.backgroundColor, isNull); // uses theme default (white in highContrast)
+
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Lock'), findsOneWidget);
+      expect(find.text('Settings'), findsNothing);
     });
   });
-}
-
-// ── Fake notifier ─────────────────────────────────────────────────────────────
-
-class _FakePermissionErrorNotifier extends LocationPermissionErrorNotifier {
-  _FakePermissionErrorNotifier(this._value);
-  final String? _value;
-
-  @override
-  String? build() => _value;
 }
 
 class _FakeSettingsNotifier extends AppSettingsNotifier {
