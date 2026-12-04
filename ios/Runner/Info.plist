@@ -53,22 +53,14 @@
 	<string>OpenGPS-NMEA needs your location to transmit GPS data to navigation software.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>OpenGPS-NMEA needs background location access to continuously transmit GPS data even when the app is in the background or device is asleep.</string>
-	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>OpenGPS-NMEA uses Bluetooth to share your GPS location with nearby devices via BLE.</string>
-	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>OpenGPS-NMEA acts as a Bluetooth peripheral to broadcast GPS data to connected navigation software.</string>
 	<key>UIBackgroundModes</key>
 	<array>
+		<!-- Background location updates. Nothing implements fetch/processing or
+		     Bluetooth peripheral work, so those modes are not declared. -->
 		<string>location</string>
-		<string>bluetooth-peripheral</string>
-		<string>fetch</string>
-		<string>processing</string>
 	</array>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>com.opengps.nmea.locationUpdate</string>
-		<string>com.opengps.nmea.transmission</string>
-	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>OpenGPS-NMEA broadcasts your position to navigation software on the local network. Without this access the app cannot accept connections from your boat, vehicle or computer.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UILaunchStoryboardName</key>

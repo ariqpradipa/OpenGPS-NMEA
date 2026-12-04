@@ -1,136 +1,181 @@
 # OpenGPS-NMEA
 
-Turn your iOS or Android device into a wireless GPS. Broadcast real-time **NMEA** or **TAIP** location data over **TCP**, **UDP**, **WebSocket**, or **BLE** to any compatible navigation software on your network or the internet.
+Turn an iOS or Android device into a wireless GPS source. OpenGPS-NMEA reads
+the platform location and broadcasts **NMEA 0183** or **TAIP** sentences to
+navigation software on the local network.
 
-[![Flutter](https://img.shields.io/badge/Flutter-3.x-blue?logo=flutter)](https://flutter.dev)
-[![Dart](https://img.shields.io/badge/Dart-3.x-blue?logo=dart)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-3.44-blue?logo=flutter)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.12-blue?logo=dart)](https://dart.dev)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Features
+## What it does
 
-| Category | Details |
-|----------|---------|
-| **Protocols** | NMEA 0183 (11 sentence types), TAIP (PV, AL) |
-| **Connections** | Socket (multi-client), TCP Client, UDP Client, UDP Multicast, UDP Broadcast, TAIP UDP, WebSocket |
-| **Networks** | WiFi, Cellular, Hotspot, Bluetooth BLE |
-| **NMEA Messages** | GGA, GLL, GSA, HDG, HDM, HDT, RMC, VTG, ZDA, PASHR, GPTXT |
-| **Background** | Location updates while device sleeps or app is terminated |
-| **Settings** | Accuracy (4 levels), frequency (8 presets), static detection, high-contrast theme, true/magnetic north, password lock, DMS/decimal minutes display |
+| Area | Supported |
+|------|-----------|
+| Protocols | NMEA 0183, TAIP (Trimble ASCII Interface Protocol) |
+| Transports | TCP server, TCP client, UDP unicast, UDP multicast, UDP broadcast, TAIP-over-UDP, WebSocket |
+| NMEA sentences | GGA, GLL, GSA, HDG, HDM, HDT, RMC, VTG, ZDA, PASHR, GPTXT — each individually togglable |
+| TAIP messages | PV, AL |
+| Settings | Update rate, accuracy, static-position filter, update bundling, speed units, DMS/decimal minutes, high-contrast themes, optional settings lock |
+| Background | Location updates continue while the screen is off or the app is backgrounded, using a foreground service on Android and background location on iOS |
 
-NMEA sentences supported, all individually togglable:
+### Deliberately not supported (yet)
 
-| Sentence | Description | Required |
-|----------|-------------|----------|
-| `$GPGGA` | Global Positioning System Fix Data | Marine GPS |
-| `$GPGLL` | Geographic Position – Latitude/Longitude | Navigation |
-| `$GPGSA` | DOP and Active Satellites | NASA Clipper GPS Repeater |
-| `$HCHDG` | Heading — Magnetic + Deviation + Variation | Compass hardware |
-| `$GPHDM` | Heading — Magnetic | Compass hardware |
-| `$GPHDT` | Heading — True | Compass hardware |
-| `$GPRMC` | Recommended Minimum Specific GNSS Data | Default message |
-| `$GPVTG` | Velocity and Track over Ground | Navigation |
-| `$GPZDA` | Time & Date | All apps |
-| `$PASHR` | Inertial Attitude Data (non-standard) | MarineGPS |
-| `$GPTXT` | Custom Text / Device ID | Multi-device setups |
+- **Bluetooth LE.** There is no peripheral implementation in this build. The
+  option is disabled in Settings rather than shown as available.
+- **Operation after force-quit.** No app can keep running once the user force-quits
+  it. The app continues in the background and after the screen locks, not after
+  a force-quit or a reboot.
+- **Cellular IP display.** Only the Wi-Fi/hotspot address is reported.
+- **Web and desktop.** Platform folders exist from the Flutter template, but
+  the transports use `dart:io` and the UI is designed for phones; treat those
+  targets as unsupported.
+
+## Protocols
+
+### NMEA 0183
+
+Every sentence is individually framed (`$…*hh\r\n`). When "bundle into one
+transmission" is enabled the frames are concatenated into a single write, but
+each sentence keeps its own terminator so receivers can still split them.
+
+Timestamps are always UTC. Unknown values (speed, course, altitude) are emitted
+as empty fields rather than as zero, because zero is a meaningful measurement.
+
+Some fields cannot be read from phone location APIs. They are **simulated** and
+documented as such in `lib/domain/protocols/nmea/nmea_builder.dart`:
+
+- GGA: fix quality, satellite count, HDOP, geoid separation, DGPS age/station
+- GSA: satellite IDs and DOP values (and GSA is only sent when there is a fix)
+
+GSA and PASHR are suppressed when the observation cannot support them (no fix,
+no course). GPS course over ground is used for the HDG/HDM/HDT heading fields;
+magnetic variation and deviation are left empty rather than invented.
+
+### TAIP
+
+Implemented against the Trimble reference dialect:
+
+```
+>R<payload>;ID=<4 alphanumerics>;*<checksum><
+```
+
+The checksum is the XOR of every byte from `>` through `*`. PV carries 5-digit
+time-of-day seconds, signed decimal-degree coordinates, speed in mph, whole
+degrees of course, and source/age digits. AL carries time, altitude, vertical
+velocity, source and age. See `lib/domain/protocols/taip/taip_builder.dart` and
+its tests, which include the reference frame published by Trimble.
+
+## Connection modes
+
+| Mode | Direction | Typical use |
+|------|-----------|-------------|
+| Socket | TCP server, many clients | OpenCPN, Aqua Map, iNavX, QtVlm |
+| TCP Client | Push to one remote host | Relay or tracking server |
+| UDP Unicast | One remote host | Low-latency single receiver |
+| UDP Multicast | Group address | Several receivers on one network |
+| UDP Broadcast | Subnet broadcast | Legacy receivers that listen on `.255` |
+| TAIP UDP | One remote host | Fleet/telemetry receivers |
+| WebSocket | Remote endpoint | Web dashboards |
+
+UDP broadcast assumes a `/24` network unless the address already ends in `.255`
+or is `255.255.255.255`. Dart does not expose the interface netmask, so a
+different prefix must be entered explicitly.
+
+Multicast and broadcast on iOS require Apple's multicast networking
+entitlement; without it the operating system blocks that traffic.
+
+## Background behaviour
+
+When "Keep updating in background" is enabled:
+
+- **Android** runs a location foreground service with an ongoing notification.
+  The app needs the "Allow all the time" location permission.
+- **iOS** enables background location updates and shows the system location
+  indicator. iOS requires the "Always" permission; the app asks for the
+  upgrade when the setting is on.
+
+Battery use is significantly higher with continuous high-accuracy updates.
+Lower the update rate or accuracy preset if the device must last.
 
 ## Architecture
 
 ```
 lib/
-├── core/                          # Shared utilities
-│   ├── constants/                 # Presets, default values
-│   ├── errors/                    # Exception types
-│   ├── utils/                     # NMEA checksum, coordinate formatting
-│   └── extensions/                # Dart extensions
+├── core/                    # presets, errors, formatting, validation
 ├── data/
-│   ├── services/                  # GPS (geolocator), BLE peripheral
-│   ├── repositories/              # Settings (SharedPreferences)
-│   └── providers/                 # Riverpod providers
+│   ├── mappers/             # platform Position -> domain GpsPosition
+│   ├── providers/           # Riverpod notifiers
+│   ├── repositories/        # settings document (single JSON blob)
+│   └── services/            # geolocator wrapper
 ├── domain/
-│   ├── models/                    # Freezed immutable models
-│   ├── protocols/                 # NMEA builder, TAIP builder
-│   └── transmission/              # TCP/UDP/WebSocket transmitters
-└── ui/
-    ├── core/theme/                # Low contrast, high contrast, dark
-    └── features/                  # Main screen, Settings screen
+│   ├── models/              # freezed models
+│   ├── protocols/           # NMEA and TAIP encoders
+│   ├── services/            # rate/static-position filter
+│   └── transmission/        # transport implementations
+└── ui/                      # screens, router, themes
 ```
 
-**State management:** Riverpod (NotifierProvider, StreamProvider)  
-**Routing:** go_router  
-**Code generation:** freezed, json_serializable
+Key behaviours:
 
-## Getting Started
+- **User intent wins.** Turning transmission off cancels pending restarts,
+  in-flight starts and reconnects; no frame is sent after OFF.
+- **Status is reported, not assumed.** Transports return `accepted`,
+  `noRecipients`, `notReady` or `failed`; nothing claims end-to-end delivery
+  over UDP or WebSocket.
+- **Settings are one atomic document** with tolerant decoding and clamping, so
+  corrupted storage cannot select an impossible transport or port.
 
-### Prerequisites
+State management is Riverpod; navigation is go_router; models are generated
+with freezed.
 
-- Flutter 3.x stable (`flutter doctor`)
-- iOS: Xcode 15+, iOS 13+ deployment target
-- Android: Android SDK 31+, minSdk 21
+## Getting started
 
-### Setup
+Requirements: Flutter 3.44 (Dart 3.12), Xcode 15+ for iOS, Android SDK for
+Android. iOS deployment target 13.
 
 ```bash
-git clone https://github.com/your-org/OpenGPS-NMEA.git
+git clone https://github.com/ariqpradipa/OpenGPS-NMEA.git
 cd OpenGPS-NMEA
 flutter pub get
+flutter run
 ```
 
-### Run
+Release builds:
 
 ```bash
-# iOS
-flutter run -d iphone
-
-# Android
-flutter run -d android
-```
-
-### Build
-
-```bash
-flutter build ios --release
 flutter build apk --release
+flutter build ios --release
 ```
 
-## Connection Methods
-
-| Mode | Direction | Use Case |
-|------|-----------|---------|
-| **Socket** | Server — listen on port | OpenCPN, Aqua Map, iNavX, QtVlm |
-| **TCP Client** | Push to remote IP:port | Long-distance relay servers |
-| **UDP Client** | Unicast datagrams | Low-latency single target |
-| **UDP Multicast** | Group (224–239.x.x.x) | Multiple receivers on same network |
-| **UDP Broadcast** | Subnet broadcast (.255) | All hosts on local network |
-| **TAIP UDP** | TAIP protocol server | Fleet tracking, vehicle telemetry |
-| **WebSocket** | WS server connection | Web apps, real-time dashboards |
-
-## BLE Implementation
-
-OpenGPS-NMEA implements the **Bluetooth SIG Location and Navigation Service (UUID `0x1819`)** as a BLE peripheral:
-
-```
-Service: 0x1819 (Location and Navigation)
-├── 0x2A6A — LN Feature [Read]
-├── 0x2A67 — Location and Speed [Notify]
-└── 0x2A68 — Navigation [Notify]
-```
-
-| Characteristic | Supported Fields |
-|---------------|-----------------|
-| LN Feature | Instantaneous Speed, Location, Elevation, Heading, UTC Time |
-| Location & Speed | Speed (0.01 m/s), Lat/Lon (1e-7°), Elevation (0.01 m), Heading (0.01°), UTC timestamp |
-| Navigation | Bearing, Heading |
-
-**Compatible with:** SeaNav, QTH.app, LightBlue, BLE Scanner — any app implementing the BLE LNS GATT profile.
+Before publishing, replace the placeholder Android application id
+(`com.example.opengps_nmea`) and configure release signing.
 
 ## Testing
 
 ```bash
-flutter test                    # All unit + widget tests (167 tests)
-flutter test test/core/         # Utility tests only
-flutter test integration_test/  # E2E integration tests
+flutter analyze
+flutter test
+dart format --output=none --set-exit-if-changed lib test integration_test
 ```
+
+The unit suite covers the protocol encoders against reference vectors, the
+observation mapper, the rate limiter, the transmission lifecycle (including
+stop-vs-restart and stop-during-start), settings migration and the UI screens.
+CI runs analyze, format, tests and both platform builds on every pull request.
+
+## Privacy and safety
+
+The app broadcasts your position to anyone who can reach the configured port.
+Use it on networks you trust, or put it behind a VPN. There is no
+authentication in TCP/UDP legacy modes; WebSocket supports `wss://` if the
+remote end does too.
+
+This is not a certified navigation source. It reports a phone's location,
+which is fused and not raw GNSS, and some NMEA quality fields are simulated as
+described above. Do not rely on it as the sole position source for
+safety-critical navigation.
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
+MIT — see [LICENSE](LICENSE).
