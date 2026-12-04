@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$GpsPosition {
 
- double get latitude; double get longitude; double? get altitude; double? get speed; double? get heading; double? get accuracy; DateTime get timestamp; bool get hasFix; double? get verticalAccuracy; double? get headingAccuracy;
+ double get latitude; double get longitude; double? get altitude; double? get speed; double? get heading; double? get accuracy; DateTime get timestamp; bool get hasFix; double? get verticalAccuracy; double? get headingAccuracy; double? get verticalSpeed; bool get isMocked;
 /// Create a copy of GpsPosition
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +28,16 @@ $GpsPositionCopyWith<GpsPosition> get copyWith => _$GpsPositionCopyWithImpl<GpsP
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GpsPosition&&(identical(other.latitude, latitude) || other.latitude == latitude)&&(identical(other.longitude, longitude) || other.longitude == longitude)&&(identical(other.altitude, altitude) || other.altitude == altitude)&&(identical(other.speed, speed) || other.speed == speed)&&(identical(other.heading, heading) || other.heading == heading)&&(identical(other.accuracy, accuracy) || other.accuracy == accuracy)&&(identical(other.timestamp, timestamp) || other.timestamp == timestamp)&&(identical(other.hasFix, hasFix) || other.hasFix == hasFix)&&(identical(other.verticalAccuracy, verticalAccuracy) || other.verticalAccuracy == verticalAccuracy)&&(identical(other.headingAccuracy, headingAccuracy) || other.headingAccuracy == headingAccuracy));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is GpsPosition&&(identical(other.latitude, latitude) || other.latitude == latitude)&&(identical(other.longitude, longitude) || other.longitude == longitude)&&(identical(other.altitude, altitude) || other.altitude == altitude)&&(identical(other.speed, speed) || other.speed == speed)&&(identical(other.heading, heading) || other.heading == heading)&&(identical(other.accuracy, accuracy) || other.accuracy == accuracy)&&(identical(other.timestamp, timestamp) || other.timestamp == timestamp)&&(identical(other.hasFix, hasFix) || other.hasFix == hasFix)&&(identical(other.verticalAccuracy, verticalAccuracy) || other.verticalAccuracy == verticalAccuracy)&&(identical(other.headingAccuracy, headingAccuracy) || other.headingAccuracy == headingAccuracy)&&(identical(other.verticalSpeed, verticalSpeed) || other.verticalSpeed == verticalSpeed)&&(identical(other.isMocked, isMocked) || other.isMocked == isMocked));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,latitude,longitude,altitude,speed,heading,accuracy,timestamp,hasFix,verticalAccuracy,headingAccuracy);
+int get hashCode => Object.hash(runtimeType,latitude,longitude,altitude,speed,heading,accuracy,timestamp,hasFix,verticalAccuracy,headingAccuracy,verticalSpeed,isMocked);
 
 @override
 String toString() {
-  return 'GpsPosition(latitude: $latitude, longitude: $longitude, altitude: $altitude, speed: $speed, heading: $heading, accuracy: $accuracy, timestamp: $timestamp, hasFix: $hasFix, verticalAccuracy: $verticalAccuracy, headingAccuracy: $headingAccuracy)';
+  return 'GpsPosition(latitude: $latitude, longitude: $longitude, altitude: $altitude, speed: $speed, heading: $heading, accuracy: $accuracy, timestamp: $timestamp, hasFix: $hasFix, verticalAccuracy: $verticalAccuracy, headingAccuracy: $headingAccuracy, verticalSpeed: $verticalSpeed, isMocked: $isMocked)';
 }
 
 
@@ -48,7 +48,7 @@ abstract mixin class $GpsPositionCopyWith<$Res>  {
   factory $GpsPositionCopyWith(GpsPosition value, $Res Function(GpsPosition) _then) = _$GpsPositionCopyWithImpl;
 @useResult
 $Res call({
- double latitude, double longitude, double? altitude, double? speed, double? heading, double? accuracy, DateTime timestamp, bool hasFix, double? verticalAccuracy, double? headingAccuracy
+ double latitude, double longitude, double? altitude, double? speed, double? heading, double? accuracy, DateTime timestamp, bool hasFix, double? verticalAccuracy, double? headingAccuracy, double? verticalSpeed, bool isMocked
 });
 
 
@@ -65,7 +65,7 @@ class _$GpsPositionCopyWithImpl<$Res>
 
 /// Create a copy of GpsPosition
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? latitude = null,Object? longitude = null,Object? altitude = freezed,Object? speed = freezed,Object? heading = freezed,Object? accuracy = freezed,Object? timestamp = null,Object? hasFix = null,Object? verticalAccuracy = freezed,Object? headingAccuracy = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? latitude = null,Object? longitude = null,Object? altitude = freezed,Object? speed = freezed,Object? heading = freezed,Object? accuracy = freezed,Object? timestamp = null,Object? hasFix = null,Object? verticalAccuracy = freezed,Object? headingAccuracy = freezed,Object? verticalSpeed = freezed,Object? isMocked = null,}) {
   return _then(_self.copyWith(
 latitude: null == latitude ? _self.latitude : latitude // ignore: cast_nullable_to_non_nullable
 as double,longitude: null == longitude ? _self.longitude : longitude // ignore: cast_nullable_to_non_nullable
@@ -77,7 +77,9 @@ as double?,timestamp: null == timestamp ? _self.timestamp : timestamp // ignore:
 as DateTime,hasFix: null == hasFix ? _self.hasFix : hasFix // ignore: cast_nullable_to_non_nullable
 as bool,verticalAccuracy: freezed == verticalAccuracy ? _self.verticalAccuracy : verticalAccuracy // ignore: cast_nullable_to_non_nullable
 as double?,headingAccuracy: freezed == headingAccuracy ? _self.headingAccuracy : headingAccuracy // ignore: cast_nullable_to_non_nullable
-as double?,
+as double?,verticalSpeed: freezed == verticalSpeed ? _self.verticalSpeed : verticalSpeed // ignore: cast_nullable_to_non_nullable
+as double?,isMocked: null == isMocked ? _self.isMocked : isMocked // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -162,10 +164,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( double latitude,  double longitude,  double? altitude,  double? speed,  double? heading,  double? accuracy,  DateTime timestamp,  bool hasFix,  double? verticalAccuracy,  double? headingAccuracy)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( double latitude,  double longitude,  double? altitude,  double? speed,  double? heading,  double? accuracy,  DateTime timestamp,  bool hasFix,  double? verticalAccuracy,  double? headingAccuracy,  double? verticalSpeed,  bool isMocked)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _GpsPosition() when $default != null:
-return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.heading,_that.accuracy,_that.timestamp,_that.hasFix,_that.verticalAccuracy,_that.headingAccuracy);case _:
+return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.heading,_that.accuracy,_that.timestamp,_that.hasFix,_that.verticalAccuracy,_that.headingAccuracy,_that.verticalSpeed,_that.isMocked);case _:
   return orElse();
 
 }
@@ -183,10 +185,10 @@ return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( double latitude,  double longitude,  double? altitude,  double? speed,  double? heading,  double? accuracy,  DateTime timestamp,  bool hasFix,  double? verticalAccuracy,  double? headingAccuracy)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( double latitude,  double longitude,  double? altitude,  double? speed,  double? heading,  double? accuracy,  DateTime timestamp,  bool hasFix,  double? verticalAccuracy,  double? headingAccuracy,  double? verticalSpeed,  bool isMocked)  $default,) {final _that = this;
 switch (_that) {
 case _GpsPosition():
-return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.heading,_that.accuracy,_that.timestamp,_that.hasFix,_that.verticalAccuracy,_that.headingAccuracy);case _:
+return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.heading,_that.accuracy,_that.timestamp,_that.hasFix,_that.verticalAccuracy,_that.headingAccuracy,_that.verticalSpeed,_that.isMocked);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -203,10 +205,10 @@ return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( double latitude,  double longitude,  double? altitude,  double? speed,  double? heading,  double? accuracy,  DateTime timestamp,  bool hasFix,  double? verticalAccuracy,  double? headingAccuracy)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( double latitude,  double longitude,  double? altitude,  double? speed,  double? heading,  double? accuracy,  DateTime timestamp,  bool hasFix,  double? verticalAccuracy,  double? headingAccuracy,  double? verticalSpeed,  bool isMocked)?  $default,) {final _that = this;
 switch (_that) {
 case _GpsPosition() when $default != null:
-return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.heading,_that.accuracy,_that.timestamp,_that.hasFix,_that.verticalAccuracy,_that.headingAccuracy);case _:
+return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.heading,_that.accuracy,_that.timestamp,_that.hasFix,_that.verticalAccuracy,_that.headingAccuracy,_that.verticalSpeed,_that.isMocked);case _:
   return null;
 
 }
@@ -218,7 +220,7 @@ return $default(_that.latitude,_that.longitude,_that.altitude,_that.speed,_that.
 @JsonSerializable()
 
 class _GpsPosition implements GpsPosition {
-  const _GpsPosition({required this.latitude, required this.longitude, this.altitude, this.speed, this.heading, this.accuracy, required this.timestamp, required this.hasFix, this.verticalAccuracy, this.headingAccuracy});
+  const _GpsPosition({required this.latitude, required this.longitude, this.altitude, this.speed, this.heading, this.accuracy, required this.timestamp, required this.hasFix, this.verticalAccuracy, this.headingAccuracy, this.verticalSpeed, this.isMocked = false});
   factory _GpsPosition.fromJson(Map<String, dynamic> json) => _$GpsPositionFromJson(json);
 
 @override final  double latitude;
@@ -231,6 +233,8 @@ class _GpsPosition implements GpsPosition {
 @override final  bool hasFix;
 @override final  double? verticalAccuracy;
 @override final  double? headingAccuracy;
+@override final  double? verticalSpeed;
+@override@JsonKey() final  bool isMocked;
 
 /// Create a copy of GpsPosition
 /// with the given fields replaced by the non-null parameter values.
@@ -245,16 +249,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _GpsPosition&&(identical(other.latitude, latitude) || other.latitude == latitude)&&(identical(other.longitude, longitude) || other.longitude == longitude)&&(identical(other.altitude, altitude) || other.altitude == altitude)&&(identical(other.speed, speed) || other.speed == speed)&&(identical(other.heading, heading) || other.heading == heading)&&(identical(other.accuracy, accuracy) || other.accuracy == accuracy)&&(identical(other.timestamp, timestamp) || other.timestamp == timestamp)&&(identical(other.hasFix, hasFix) || other.hasFix == hasFix)&&(identical(other.verticalAccuracy, verticalAccuracy) || other.verticalAccuracy == verticalAccuracy)&&(identical(other.headingAccuracy, headingAccuracy) || other.headingAccuracy == headingAccuracy));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _GpsPosition&&(identical(other.latitude, latitude) || other.latitude == latitude)&&(identical(other.longitude, longitude) || other.longitude == longitude)&&(identical(other.altitude, altitude) || other.altitude == altitude)&&(identical(other.speed, speed) || other.speed == speed)&&(identical(other.heading, heading) || other.heading == heading)&&(identical(other.accuracy, accuracy) || other.accuracy == accuracy)&&(identical(other.timestamp, timestamp) || other.timestamp == timestamp)&&(identical(other.hasFix, hasFix) || other.hasFix == hasFix)&&(identical(other.verticalAccuracy, verticalAccuracy) || other.verticalAccuracy == verticalAccuracy)&&(identical(other.headingAccuracy, headingAccuracy) || other.headingAccuracy == headingAccuracy)&&(identical(other.verticalSpeed, verticalSpeed) || other.verticalSpeed == verticalSpeed)&&(identical(other.isMocked, isMocked) || other.isMocked == isMocked));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,latitude,longitude,altitude,speed,heading,accuracy,timestamp,hasFix,verticalAccuracy,headingAccuracy);
+int get hashCode => Object.hash(runtimeType,latitude,longitude,altitude,speed,heading,accuracy,timestamp,hasFix,verticalAccuracy,headingAccuracy,verticalSpeed,isMocked);
 
 @override
 String toString() {
-  return 'GpsPosition(latitude: $latitude, longitude: $longitude, altitude: $altitude, speed: $speed, heading: $heading, accuracy: $accuracy, timestamp: $timestamp, hasFix: $hasFix, verticalAccuracy: $verticalAccuracy, headingAccuracy: $headingAccuracy)';
+  return 'GpsPosition(latitude: $latitude, longitude: $longitude, altitude: $altitude, speed: $speed, heading: $heading, accuracy: $accuracy, timestamp: $timestamp, hasFix: $hasFix, verticalAccuracy: $verticalAccuracy, headingAccuracy: $headingAccuracy, verticalSpeed: $verticalSpeed, isMocked: $isMocked)';
 }
 
 
@@ -265,7 +269,7 @@ abstract mixin class _$GpsPositionCopyWith<$Res> implements $GpsPositionCopyWith
   factory _$GpsPositionCopyWith(_GpsPosition value, $Res Function(_GpsPosition) _then) = __$GpsPositionCopyWithImpl;
 @override @useResult
 $Res call({
- double latitude, double longitude, double? altitude, double? speed, double? heading, double? accuracy, DateTime timestamp, bool hasFix, double? verticalAccuracy, double? headingAccuracy
+ double latitude, double longitude, double? altitude, double? speed, double? heading, double? accuracy, DateTime timestamp, bool hasFix, double? verticalAccuracy, double? headingAccuracy, double? verticalSpeed, bool isMocked
 });
 
 
@@ -282,7 +286,7 @@ class __$GpsPositionCopyWithImpl<$Res>
 
 /// Create a copy of GpsPosition
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? latitude = null,Object? longitude = null,Object? altitude = freezed,Object? speed = freezed,Object? heading = freezed,Object? accuracy = freezed,Object? timestamp = null,Object? hasFix = null,Object? verticalAccuracy = freezed,Object? headingAccuracy = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? latitude = null,Object? longitude = null,Object? altitude = freezed,Object? speed = freezed,Object? heading = freezed,Object? accuracy = freezed,Object? timestamp = null,Object? hasFix = null,Object? verticalAccuracy = freezed,Object? headingAccuracy = freezed,Object? verticalSpeed = freezed,Object? isMocked = null,}) {
   return _then(_GpsPosition(
 latitude: null == latitude ? _self.latitude : latitude // ignore: cast_nullable_to_non_nullable
 as double,longitude: null == longitude ? _self.longitude : longitude // ignore: cast_nullable_to_non_nullable
@@ -294,7 +298,9 @@ as double?,timestamp: null == timestamp ? _self.timestamp : timestamp // ignore:
 as DateTime,hasFix: null == hasFix ? _self.hasFix : hasFix // ignore: cast_nullable_to_non_nullable
 as bool,verticalAccuracy: freezed == verticalAccuracy ? _self.verticalAccuracy : verticalAccuracy // ignore: cast_nullable_to_non_nullable
 as double?,headingAccuracy: freezed == headingAccuracy ? _self.headingAccuracy : headingAccuracy // ignore: cast_nullable_to_non_nullable
-as double?,
+as double?,verticalSpeed: freezed == verticalSpeed ? _self.verticalSpeed : verticalSpeed // ignore: cast_nullable_to_non_nullable
+as double?,isMocked: null == isMocked ? _self.isMocked : isMocked // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

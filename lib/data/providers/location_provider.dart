@@ -213,8 +213,10 @@ GpsPosition _positionToGpsPosition(Position p) {
     accuracy: p.accuracy,
     timestamp: p.timestamp,
     hasFix: true,
-    verticalAccuracy: p.altitudeAccuracy,
-    headingAccuracy: p.headingAccuracy,
+    verticalAccuracy: p.hasAltitudeAccuracy ? p.altitudeAccuracy : null,
+    headingAccuracy: p.hasHeadingAccuracy ? p.headingAccuracy : null,
+    verticalSpeed: p.hasVerticalSpeed ? p.verticalSpeed : null,
+    isMocked: p.isMocked,
   );
 }
 

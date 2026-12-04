@@ -16,6 +16,8 @@ abstract class GpsPosition with _$GpsPosition {
     required bool hasFix,
     double? verticalAccuracy,
     double? headingAccuracy,
+    double? verticalSpeed,
+    @Default(false) bool isMocked,
   }) = _GpsPosition;
 
   factory GpsPosition.fromJson(Map<String, dynamic> json) =>

@@ -1,50 +1,92 @@
-import '../../models/gps_position.dart';
 import '../../models/app_settings.dart';
+import '../../models/gps_position.dart';
 
-/// TAIP protocol message builder.
+/// TAIP message builder for the Trimble ASCII Interface Protocol.
 ///
-/// TAIP (Trimble ASCII Interface Protocol) is a lightweight ASCII protocol.
-/// Message format: `>R{message_type}{data};ID={device_id};*{checksum}<`
-/// Checksum: 8-bit XOR of all bytes between `>` and `*` (exclusive),
-/// formatted as 2 uppercase hex digits.
+/// Frame layout:
+///
+/// ```
+/// >R<body>;ID=<4 chars>;*<checksum><
+/// ```
+///
+/// The checksum is the XOR of **every** character between the opening `>` and
+/// the `*` delimiter, both inclusive — unlike NMEA, the framing characters are
+/// part of the XOR domain. For the reference frame published in the Trimble
+/// Copernicus II manual this yields `7F`:
+///
+/// ```
+/// >RPV15714+3739438-1220384601512612;ID=1234;*7F<
+/// ```
+///
+/// PV payload (32 characters):
+/// `PV` + time-of-day in seconds (5) + latitude (8) + longitude (9) +
+/// speed in mph (3) + course in whole degrees (3) + source (1) + age (1).
+///
+/// AL payload (17 characters):
+/// `AL` + time-of-day in seconds (5) + altitude in metres (5, signed) +
+/// vertical velocity in mph (3, signed) + source (1) + age (1).
+///
+/// Protocol limitation: TAIP has no "empty" field, so a scalar that is
+/// genuinely unknown has to be encoded as zero. The `source` digit carries the
+/// validity of the fix (`9` = no fix / unknown) which is what a receiver uses
+/// to decide whether to trust the frame.
 class TaipBuilder {
   const TaipBuilder();
+
+  /// Number of characters Trimble reserves for the vehicle/device ID.
+  static const int deviceIdLength = 4;
+
+  /// Source digit for a three-dimensional GPS fix.
+  static const String sourceFix3D = '1';
+
+  /// Source digit used when there is no usable position fix.
+  static const String sourceNoFix = '9';
+
+  /// Age-of-data digit reported for a fresh observation.
+  static const String ageFresh = '0';
+
+  /// Age-of-data digit reported when the position is not current.
+  static const String ageStale = '9';
 
   // ── Public API ──────────────────────────────────────────────────────────
 
   /// Builds a PV (Position/Velocity) TAIP message.
-  ///
-  /// Data fields: time(HHMMSS) + lat(±DDMMSSss) + lon(±DDDMMSSss)
-  ///              + speed(m/s×100, 4 digits) + heading(°×100, 4 digits)
-  ///              + source(0=2D GPS, 1=3D GPS)
   String buildPv(GpsPosition pos, AppSettings settings) {
     final time = formatTaipTime(pos.timestamp);
     final lat = formatTaipLatitude(pos.latitude);
     final lon = formatTaipLongitude(pos.longitude);
-    final speed = _pad4(((pos.speed ?? 0.0) * 100).round());
-    final heading = _pad4(((pos.heading ?? 0.0) * 100).round());
-    final source = pos.hasFix ? '1' : '0';
+    final speed = _fixedNumber(
+      _metersPerSecondToMph(pos.speed == null || pos.speed! <= 0 ? null : pos.speed),
+      3,
+    );
+    final course = _fixedNumber(pos.heading ?? 0, 3, wrapDegrees: true);
+    final source = pos.hasFix ? sourceFix3D : sourceNoFix;
+    final age = pos.hasFix ? ageFresh : ageStale;
 
     return _wrapMessage(
-      'PV$time$lat$lon$speed$heading$source',
+      'PV$time$lat$lon$speed$course$source$age',
       settings.taipDeviceId,
     );
   }
 
   /// Builds an AL (Altitude) TAIP message.
   ///
-  /// Data fields: time(HHMMSS) + lat(±DDMMSSss) + lon(±DDDMMSSss)
-  ///              + altitude(meters, 5 digits) + vertical velocity(cm/s, signed)
+  /// Returns an empty string when the observation has no altitude or no
+  /// vertical velocity: TAIP requires both fields and has no way to express
+  /// "unknown" without inventing a measurement.
   String buildAl(GpsPosition pos, AppSettings settings) {
+    final altitude = pos.altitude;
+    final verticalSpeed = pos.verticalSpeed;
+    if (altitude == null || verticalSpeed == null) return '';
+
     final time = formatTaipTime(pos.timestamp);
-    final lat = formatTaipLatitude(pos.latitude);
-    final lon = formatTaipLongitude(pos.longitude);
-    final alt = _pad5((pos.altitude ?? 0.0).round());
-    // GpsPosition has no vertical velocity; default to 0.
-    final vertVel = _signedVerticalVelocity(0);
+    final alt = _signedFixedNumber(altitude, 4);
+    final vvel = _signedFixedNumber(_metersPerSecondToMph(verticalSpeed), 2);
+    final source = pos.hasFix ? sourceFix3D : sourceNoFix;
+    final age = pos.hasFix ? ageFresh : ageStale;
 
     return _wrapMessage(
-      'AL$time$lat$lon$alt$vertVel',
+      'AL$time$alt$vvel$source$age',
       settings.taipDeviceId,
     );
   }
@@ -53,35 +95,36 @@ class TaipBuilder {
   List<String> buildAllEnabled(GpsPosition pos, AppSettings settings) {
     final messages = <String>[];
     if (settings.taipPvEnabled) {
-      messages.add(buildPv(pos, settings));
+      final pv = buildPv(pos, settings);
+      if (pv.isNotEmpty) messages.add(pv);
     }
     if (settings.taipAlEnabled) {
-      messages.add(buildAl(pos, settings));
+      final al = buildAl(pos, settings);
+      if (al.isNotEmpty) messages.add(al);
     }
     return messages;
   }
 
   // ── Formatters ──────────────────────────────────────────────────────────
 
-  /// Formats a [DateTime] as HHMMSS (UTC-based time of day).
+  /// Formats [dt] as the 5-digit TAIP time of day, in seconds, UTC.
   String formatTaipTime(DateTime dt) {
     final utc = dt.toUtc();
-    return '${_pad2(utc.hour)}${_pad2(utc.minute)}${_pad2(utc.second)}';
+    final seconds = utc.hour * 3600 + utc.minute * 60 + utc.second;
+    return seconds.toString().padLeft(5, '0');
   }
 
-  /// Formats latitude as ±DDMMSSss.
+  /// Formats a latitude as `±DD.DDDDD` (8 characters).
   String formatTaipLatitude(double lat) {
-    final sign = lat >= 0 ? '+' : '-';
-    return sign + _dmsString(lat.abs(), degDigits: 2);
+    return _formatDecimalDegrees(lat, degreeDigits: 2, limit: 90);
   }
 
-  /// Formats longitude as ±DDDMMSSss.
+  /// Formats a longitude as `±DDD.DDDDD` (9 characters).
   String formatTaipLongitude(double lon) {
-    final sign = lon >= 0 ? '+' : '-';
-    return sign + _dmsString(lon.abs(), degDigits: 3);
+    return _formatDecimalDegrees(lon, degreeDigits: 3, limit: 180);
   }
 
-  /// Calculates 8-bit XOR checksum of all bytes in [data].
+  /// XOR over the exact ASCII bytes the receiver sees, including framing.
   int taipChecksum(String data) {
     var checksum = 0;
     for (var i = 0; i < data.length; i++) {
@@ -92,44 +135,90 @@ class TaipBuilder {
 
   // ── Internals ────────────────────────────────────────────────────────────
 
-  /// Wraps a TAIP message body: `>R{body};ID={deviceId};*{checksum}<`
+  /// Wraps a payload as `>R<body>;ID=<id>;*<checksum><`.
   String _wrapMessage(String body, String deviceId) {
-    final inner = '$body;ID=$deviceId;';
-    final checksum = taipChecksum(inner).toRadixString(16).toUpperCase();
-    return '>R$inner*${checksum.padLeft(2, '0')}<';
+    final prefix = '>R$body;ID=${normaliseDeviceId(deviceId)};';
+    final checksum = taipChecksum('$prefix*').toRadixString(16).toUpperCase();
+    return '$prefix*${checksum.padLeft(2, '0')}<';
   }
 
-  /// Converts decimal degrees to DMS string with hundredths of seconds.
+  /// Normalises a device ID to the four upper-case alphanumerics TAIP allows.
   ///
-  /// Uses proper integer carry arithmetic instead of recursion to handle
-  /// rounding overflow (e.g. 59.999° → 60°).
-  String _dmsString(double decimalDegrees, {required int degDigits}) {
-    // Work in integer hundredths-of-seconds to avoid floating point drift.
-    // 1 degree = 360000 hundredths-of-seconds
-    final totalHundredths = (decimalDegrees * 360000).round();
-
-    final secHundredths = totalHundredths % 100;
-    var totalSeconds = totalHundredths ~/ 100;
-    final sec = totalSeconds % 60;
-    var totalMinutes = totalSeconds ~/ 60;
-    final min = totalMinutes % 60;
-    final deg = totalMinutes ~/ 60;
-
-    return '${deg.toString().padLeft(degDigits, '0')}'
-        '${min.toString().padLeft(2, '0')}'
-        '${sec.toString().padLeft(2, '0')}'
-        '${secHundredths.toString().padLeft(2, '0')}';
+  /// Values that are too long are truncated, too short are right-padded with
+  /// `0`, and an empty value becomes `0000`, so a frame can never carry an
+  /// invalid identifier.
+  static String normaliseDeviceId(String? deviceId) {
+    final alphanumeric =
+        (deviceId ?? '').toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (alphanumeric.isEmpty) return '0000';
+    if (alphanumeric.length >= deviceIdLength) {
+      return alphanumeric.substring(0, deviceIdLength);
+    }
+    return alphanumeric.padRight(deviceIdLength, '0');
   }
 
-  /// Formats signed vertical velocity as sign + 5 zero-padded digits (cm/s).
-  String _signedVerticalVelocity(int cmPerSec) {
-    final sign = cmPerSec >= 0 ? '+' : '-';
-    return '$sign${cmPerSec.abs().toString().padLeft(5, '0')}';
+  String _formatDecimalDegrees(
+    double value, {
+    required int degreeDigits,
+    required double limit,
+  }) {
+    if (!value.isFinite) {
+      throw ArgumentError.value(value, 'coordinate', 'must be finite');
+    }
+    if (value.abs() > limit) {
+      throw ArgumentError.value(value, 'coordinate', 'must be within ±$limit');
+    }
+
+    // Round the full value once so the fraction carries into the degrees.
+    final scale = 100000; // five decimal places
+    final total = (value.abs() * scale).round();
+    final degrees = total ~/ scale;
+    final fraction = total % scale;
+
+    final sign = value < 0 ? '-' : '+';
+    return '$sign${degrees.toString().padLeft(degreeDigits, '0')}'
+        '${fraction.toString().padLeft(5, '0')}';
   }
 
-  // ── Padding helpers ──────────────────────────────────────────────────────
+  /// Formats a non-negative number into exactly [width] digits.
+  String _fixedNumber(
+    double value,
+    int width, {
+    bool wrapDegrees = false,
+    int max = 999,
+  }) {
+    var rounded = value.round();
+    if (wrapDegrees) {
+      rounded %= 360;
+      if (rounded < 0) rounded += 360;
+    }
+    if (rounded < 0) rounded = 0;
+    if (rounded > max) rounded = max;
+    return rounded.toString().padLeft(width, '0');
+  }
 
-  static String _pad2(int n) => n.toString().padLeft(2, '0');
-  static String _pad4(int n) => n.toString().padLeft(4, '0');
-  static String _pad5(int n) => n.toString().padLeft(5, '0');
+  /// Formats a signed magnitude as sign plus [digits] zero-padded digits.
+  String _signedFixedNumber(double value, int digits) {
+    final limit = _pow10(digits) - 1;
+    var rounded = value.round();
+    if (rounded > limit) rounded = limit;
+    if (rounded < -limit) rounded = -limit;
+    final sign = rounded < 0 ? '-' : '+';
+    return '$sign${rounded.abs().toString().padLeft(digits, '0')}';
+  }
+
+  static int _pow10(int exponent) {
+    var result = 1;
+    for (var i = 0; i < exponent; i++) {
+      result *= 10;
+    }
+    return result;
+  }
+
+  /// Converts m/s to mph. Returns zero for an unknown (null) value, which is
+  /// the only representation TAIP offers for a missing scalar.
+  static double _metersPerSecondToMph(double? metersPerSecond) {
+    if (metersPerSecond == null) return 0;
+    return metersPerSecond * 2.236936;
+  }
 }

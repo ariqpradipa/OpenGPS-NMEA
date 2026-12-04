@@ -17,6 +17,8 @@ _GpsPosition _$GpsPositionFromJson(Map<String, dynamic> json) => _GpsPosition(
   hasFix: json['hasFix'] as bool,
   verticalAccuracy: (json['verticalAccuracy'] as num?)?.toDouble(),
   headingAccuracy: (json['headingAccuracy'] as num?)?.toDouble(),
+  verticalSpeed: (json['verticalSpeed'] as num?)?.toDouble(),
+  isMocked: json['isMocked'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$GpsPositionToJson(_GpsPosition instance) =>
@@ -31,4 +33,6 @@ Map<String, dynamic> _$GpsPositionToJson(_GpsPosition instance) =>
       'hasFix': instance.hasFix,
       'verticalAccuracy': instance.verticalAccuracy,
       'headingAccuracy': instance.headingAccuracy,
+      'verticalSpeed': instance.verticalSpeed,
+      'isMocked': instance.isMocked,
     };
