@@ -146,7 +146,7 @@ extension AppSettingsSanitizer on AppSettings {
     return copyWith(
       protocolIndex: protocolIndex.clamp(0, 1),
       connectionMethodIndex: connectionMethodIndex.clamp(0, 6),
-      networkIndex: networkIndex.clamp(0, 3),
+      networkIndex: networkIndex.clamp(0, 2),
       frequencyIndex: frequencyIndex.clamp(0, 7),
       accuracyIndex: accuracyIndex.clamp(0, 3),
       speedUnitIndex: speedUnitIndex.clamp(0, 3),

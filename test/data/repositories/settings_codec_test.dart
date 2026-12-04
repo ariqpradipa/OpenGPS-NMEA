@@ -87,7 +87,7 @@ void main() {
 
       expect(decoded.protocolIndex, 1);
       expect(decoded.connectionMethodIndex, 0);
-      expect(decoded.networkIndex, 3);
+      expect(decoded.networkIndex, 2);
       expect(decoded.frequencyIndex, 7);
       expect(decoded.accuracyIndex, 3);
       expect(decoded.speedUnitIndex, 3);
