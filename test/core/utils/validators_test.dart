@@ -94,7 +94,16 @@ void main() {
   group('validateTaipDeviceId', () {
     test('returns null for valid IDs', () {
       expect(validateTaipDeviceId('D001'), isNull);
-      expect(validateTaipDeviceId('UNIT01'), isNull);
+      expect(validateTaipDeviceId('AB'), isNull);
+      expect(validateTaipDeviceId('1234'), isNull);
+    });
+
+    test('rejects IDs longer than the four character frame field', () {
+      expect(validateTaipDeviceId('UNIT01'), isNotNull);
+    });
+
+    test('rejects characters the frame cannot carry', () {
+      expect(validateTaipDeviceId('D-01'), isNotNull);
     });
 
     test('returns error for empty', () {
@@ -102,7 +111,7 @@ void main() {
       expect(validateTaipDeviceId(null), isNotNull);
     });
 
-    test('returns error for ID longer than 8 chars', () {
+    test('returns error for an over-long ID', () {
       expect(validateTaipDeviceId('TOOLONGID'), isNotNull);
     });
   });

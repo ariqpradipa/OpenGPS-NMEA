@@ -352,21 +352,24 @@ class _ConnectionSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = settings.connectionMethodIndex;
-    final isSocket = m == ConnectionMethodPreset.socket;
-    final isTcpClient = m == ConnectionMethodPreset.tcpClient;
-    final isUdpClient = m == ConnectionMethodPreset.udpClient;
-    final isUdpMulticast = m == ConnectionMethodPreset.udpMulticast;
-    final isTaipUdp = m == ConnectionMethodPreset.taipUdp;
-    final isWebSocket = m == ConnectionMethodPreset.webSocket;
-    final needsTarget = isTcpClient || isUdpClient || isTaipUdp;
+    final method = settings.connectionMethodIndex;
+    final isSocket = method == ConnectionMethodPreset.socket;
+    final isMulticast = method == ConnectionMethodPreset.udpMulticast;
+    final isWebSocket = method == ConnectionMethodPreset.webSocket;
+    final isBroadcast = method == ConnectionMethodPreset.udpBroadcast;
+    final needsHost = method == ConnectionMethodPreset.tcpClient ||
+        method == ConnectionMethodPreset.udpClient ||
+        method == ConnectionMethodPreset.taipUdp ||
+        isBroadcast ||
+        isWebSocket;
+    final needsPort = !isSocket && !isWebSocket;
 
     return Card(
       child: ExpansionTile(
         title: const Text('Connection',
             style: TextStyle(fontWeight: FontWeight.w600)),
         children: [
-          for (final entry in [
+          for (final entry in const [
             (ConnectionMethodPreset.socket, 'Socket (TCP Server)'),
             (ConnectionMethodPreset.tcpClient, 'TCP Client'),
             (ConnectionMethodPreset.udpClient, 'UDP Unicast'),
@@ -378,7 +381,7 @@ class _ConnectionSection extends StatelessWidget {
             _RadioRow<int>(
               label: entry.$2,
               value: entry.$1,
-              groupValue: settings.connectionMethodIndex,
+              groupValue: method,
               onChanged: (v) => notifier.updateSingle(
                   (s) => s.copyWith(connectionMethodIndex: v)),
             ),
@@ -386,38 +389,42 @@ class _ConnectionSection extends StatelessWidget {
           if (isSocket)
             _ValidatedNumberFieldRow(
               key: const ValueKey('socket-port'),
-              label: 'Socket Port',
+              label: 'Listening Port',
               value: settings.socketPort,
               validator: (v) => validatePort(v?.toString()),
               onChanged: (v) =>
                   notifier.updateSingle((s) => s.copyWith(socketPort: v)),
             ),
-          if (needsTarget) ...[
-            _ValidatedTextFieldRow(
-              key: const ValueKey('target-ip'),
-              label: 'Target IP',
-              value: settings.targetIpAddress,
-              validator: validateIpAddress,
-              onChanged: (v) =>
-                  notifier.updateSingle((s) => s.copyWith(targetIpAddress: v)),
-            ),
-            _ValidatedNumberFieldRow(
-              key: const ValueKey('target-port'),
-              label: 'Target Port',
-              value: settings.targetPort,
-              validator: (v) => validatePort(v?.toString()),
-              onChanged: (v) =>
-                  notifier.updateSingle((s) => s.copyWith(targetPort: v)),
-            ),
-          ],
-          if (isUdpMulticast)
+          if (isMulticast)
             _ValidatedTextFieldRow(
               key: const ValueKey('multicast-group'),
               label: 'Multicast Group',
               value: settings.multicastGroupAddress,
+              hint: '239.255.255.250',
               validator: validateMulticastAddress,
               onChanged: (v) => notifier.updateSingle(
                   (s) => s.copyWith(multicastGroupAddress: v)),
+            ),
+          if (needsHost)
+            _ValidatedTextFieldRow(
+              key: const ValueKey('target-ip'),
+              label: isWebSocket ? 'Fallback Host' : 'Target IP',
+              value: settings.targetIpAddress,
+              hint: isBroadcast
+                  ? '192.168.1.255 (assumes a /24 subnet)'
+                  : '192.168.1.100',
+              validator: validateIpAddress,
+              onChanged: (v) =>
+                  notifier.updateSingle((s) => s.copyWith(targetIpAddress: v)),
+            ),
+          if (needsPort)
+            _ValidatedNumberFieldRow(
+              key: const ValueKey('target-port'),
+              label: isMulticast ? 'Group Port' : 'Target Port',
+              value: settings.targetPort,
+              validator: (v) => validatePort(v?.toString()),
+              onChanged: (v) =>
+                  notifier.updateSingle((s) => s.copyWith(targetPort: v)),
             ),
           if (isWebSocket) ...[
             _ValidatedTextFieldRow(
@@ -453,46 +460,43 @@ class _NetworkSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       child: ExpansionTile(
-        title: const Text('Network Interface',
+        title: const Text('Network',
             style: TextStyle(fontWeight: FontWeight.w600)),
         children: [
-          for (final entry in [
-            (NetworkPreset.wifi, 'WiFi'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'The app accepts connections on every interface and lets the '
+              'operating system route traffic. This preference only labels '
+              'the address shown on the main screen.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          for (final entry in const [
+            (NetworkPreset.wifi, 'Wi-Fi'),
             (NetworkPreset.cellular, 'Cellular'),
             (NetworkPreset.hotspot, 'Hotspot'),
-            (NetworkPreset.ble, 'Bluetooth LE'),
           ])
             _RadioRow<int>(
               label: entry.$2,
               value: entry.$1,
-              groupValue: settings.networkIndex,
+              groupValue: settings.networkIndex.clamp(0, 2),
               onChanged: (v) =>
                   notifier.updateSingle((s) => s.copyWith(networkIndex: v)),
             ),
-          AnimatedSwitcher(
-            duration: Durations.short4,
-            child: settings.networkIndex == NetworkPreset.ble
-                ? Column(
-                    key: const ValueKey('ble-options'),
-                    children: [
-                      _SwitchRow(
-                        label: 'BLE Enabled',
-                        value: settings.bleEnabled,
-                        onChanged: (v) => notifier.updateSingle(
-                            (s) => s.copyWith(bleEnabled: v)),
-                      ),
-                      if (settings.bleEnabled)
-                        _TextFieldRow(
-                          label: 'BLE Device Name',
-                          value: settings.bleDeviceName,
-                          onChanged: (v) => notifier.updateSingle(
-                              (s) => s.copyWith(bleDeviceName: v)),
-                        ),
-                    ],
-                  )
-                : const SizedBox.shrink(key: ValueKey('ble-hidden')),
+          const Divider(),
+          ListTile(
+            dense: true,
+            enabled: false,
+            leading: const Icon(Icons.bluetooth_disabled),
+            title: const Text('Bluetooth LE'),
+            subtitle: const Text(
+              'Not available yet. This build has no BLE peripheral, so the '
+              'option is disabled rather than shown as advertising.',
+            ),
           ),
         ],
       ),
@@ -689,7 +693,11 @@ class _RadioRow<T> extends StatelessWidget {
   }
 }
 
-/// A text field row that validates its content before saving.
+/// A text field row that validates locally and commits the value when the
+/// field loses focus or is submitted.
+///
+/// Committing on every keystroke would persist half-typed addresses and
+/// reconnect the transport for each character.
 class _ValidatedTextFieldRow extends StatefulWidget {
   final String label;
   final String value;
@@ -706,31 +714,51 @@ class _ValidatedTextFieldRow extends StatefulWidget {
   });
 
   @override
-  State<_ValidatedTextFieldRow> createState() => _ValidatedTextFieldRowState();
+  State<_ValidatedTextFieldRow> createState() =>
+      _ValidatedTextFieldRowState();
 }
 
 class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
   late final TextEditingController _controller;
+  late final FocusNode _focusNode;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.value);
+    _focusNode = FocusNode()..addListener(_handleFocusChange);
   }
 
   @override
   void didUpdateWidget(_ValidatedTextFieldRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.value != oldWidget.value && !_controller.selection.isValid) {
+    // Adopt external changes (apply profile, reset) only while the user is not
+    // editing this field.
+    if (!_focusNode.hasFocus && widget.value != _controller.text) {
       _controller.text = widget.value;
     }
   }
 
   @override
   void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (!_focusNode.hasFocus) _commit();
+  }
+
+  void _commit() {
+    final value = _controller.text.trim();
+    final error = widget.validator(value);
+    if (mounted) setState(() => _error = error);
+    if (error == null && value != widget.value) {
+      widget.onChanged(value);
+    }
   }
 
   @override
@@ -742,32 +770,28 @@ class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
         children: [
           Expanded(
             flex: 2,
-            child: Text(widget.label,
-                style: const TextStyle(fontSize: 14)),
+            child: Text(widget.label, style: const TextStyle(fontSize: 14)),
           ),
           const SizedBox(width: 8),
           Expanded(
             flex: 3,
             child: TextField(
               controller: _controller,
+              focusNode: _focusNode,
               decoration: InputDecoration(
                 isDense: true,
                 hintText: widget.hint,
                 errorText: _error,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 8),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               ),
+              textInputAction: TextInputAction.done,
               onChanged: (v) {
-                final err = widget.validator(v);
-                setState(() => _error = err);
-                if (err == null) widget.onChanged(v);
+                // Show validation feedback immediately without persisting.
+                final error = widget.validator(v.trim());
+                if (error != _error) setState(() => _error = error);
               },
-              onEditingComplete: () {
-                final err = widget.validator(_controller.text);
-                setState(() => _error = err);
-                if (err == null) widget.onChanged(_controller.text);
-                FocusScope.of(context).unfocus();
-              },
+              onSubmitted: (_) => _commit(),
             ),
           ),
         ],
@@ -776,7 +800,7 @@ class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
   }
 }
 
-/// A validated numeric field row.
+/// A validated numeric field row with the same commit-on-blur behaviour.
 class _ValidatedNumberFieldRow extends StatefulWidget {
   final String label;
   final int value;
@@ -795,29 +819,46 @@ class _ValidatedNumberFieldRow extends StatefulWidget {
       _ValidatedNumberFieldRowState();
 }
 
-class _ValidatedNumberFieldRowState
-    extends State<_ValidatedNumberFieldRow> {
+class _ValidatedNumberFieldRowState extends State<_ValidatedNumberFieldRow> {
   late final TextEditingController _controller;
+  late final FocusNode _focusNode;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.value.toString());
+    _focusNode = FocusNode()..addListener(_handleFocusChange);
   }
 
   @override
   void didUpdateWidget(_ValidatedNumberFieldRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.value != oldWidget.value && !_controller.selection.isValid) {
+    if (!_focusNode.hasFocus && widget.value.toString() != _controller.text) {
       _controller.text = widget.value.toString();
     }
   }
 
   @override
   void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (!_focusNode.hasFocus) _commit();
+  }
+
+  void _commit() {
+    final text = _controller.text.trim();
+    final value = int.tryParse(text);
+    final error = widget.validator(value);
+    if (mounted) setState(() => _error = error);
+    if (error == null && value != null && value != widget.value) {
+      widget.onChanged(value);
+    }
   }
 
   @override
@@ -829,28 +870,28 @@ class _ValidatedNumberFieldRowState
         children: [
           Expanded(
             flex: 2,
-            child: Text(widget.label,
-                style: const TextStyle(fontSize: 14)),
+            child: Text(widget.label, style: const TextStyle(fontSize: 14)),
           ),
           const SizedBox(width: 8),
           Expanded(
             flex: 2,
             child: TextField(
               controller: _controller,
+              focusNode: _focusNode,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: InputDecoration(
                 isDense: true,
                 errorText: _error,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 8),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               ),
+              textInputAction: TextInputAction.done,
               onChanged: (v) {
-                final n = int.tryParse(v);
-                final err = widget.validator(n);
-                setState(() => _error = err);
-                if (err == null && n != null) widget.onChanged(n);
+                final error = widget.validator(int.tryParse(v.trim()));
+                if (error != _error) setState(() => _error = error);
               },
+              onSubmitted: (_) => _commit(),
             ),
           ),
         ],
@@ -859,12 +900,18 @@ class _ValidatedNumberFieldRowState
   }
 }
 
-/// Simple unvalidated text field row (for optional fields like GPTXT).
+/// Unvalidated text field (optional values such as the GPTXT payload), with
+/// commit-on-blur behaviour.
 class _TextFieldRow extends StatefulWidget {
   final String label;
   final String value;
   final ValueChanged<String> onChanged;
-  const _TextFieldRow({super.key, required this.label, required this.value, required this.onChanged});
+  const _TextFieldRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
 
   @override
   State<_TextFieldRow> createState() => _TextFieldRowState();
@@ -872,25 +919,38 @@ class _TextFieldRow extends StatefulWidget {
 
 class _TextFieldRowState extends State<_TextFieldRow> {
   late final TextEditingController _controller;
+  late final FocusNode _focusNode;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.value);
+    _focusNode = FocusNode()..addListener(_handleFocusChange);
   }
 
   @override
   void didUpdateWidget(_TextFieldRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.value != oldWidget.value && !_controller.selection.isValid) {
+    if (!_focusNode.hasFocus && widget.value != _controller.text) {
       _controller.text = widget.value;
     }
   }
 
   @override
   void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (!_focusNode.hasFocus) _commit();
+  }
+
+  void _commit() {
+    final value = _controller.text.trim();
+    if (value != widget.value) widget.onChanged(value);
   }
 
   @override
@@ -905,11 +965,14 @@ class _TextFieldRowState extends State<_TextFieldRow> {
             flex: 3,
             child: TextField(
               controller: _controller,
+              focusNode: _focusNode,
+              textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               ),
-              onChanged: widget.onChanged,
+              onSubmitted: (_) => _commit(),
             ),
           ),
         ],

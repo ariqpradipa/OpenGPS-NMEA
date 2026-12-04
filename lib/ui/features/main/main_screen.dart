@@ -49,8 +49,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
         ref.watch(appSettingsProvider.select((s) => s.connectionMethodIndex));
     final socketPort =
         ref.watch(appSettingsProvider.select((s) => s.socketPort));
-    final bleEnabled =
-        ref.watch(appSettingsProvider.select((s) => s.bleEnabled));
     final networkInfo = ref.watch(networkInfoProvider);
     final txState = ref.watch(transmissionCoordinatorProvider);
     final settingsState = ref.watch(settingsLoadStateProvider);
@@ -120,7 +118,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
               networkInfo,
               connectionMethodIndex,
               socketPort,
-              bleEnabled,
             ),
           ],
         ],
@@ -202,7 +199,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
     AsyncValue<NetworkInfo> networkInfo,
     int connectionMethodIndex,
     int socketPort,
-    bool bleEnabled,
   ) {
     final lastTx = txState.lastTxTime;
     final lastTxStr = lastTx == null
@@ -268,37 +264,12 @@ class _MainScreenState extends ConsumerState<MainScreen>
             if (connectionMethodIndex == ConnectionMethodPreset.socket)
               _StatusRowWidget(
                   label: 'Port', value: socketPort.toString()),
-            _buildBleStatus(bleEnabled),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildBleStatus(bool bleEnabled) {
-    if (!bleEnabled) return const SizedBox.shrink();
-
-    // BLE status is carried in connection status; use transmitter status
-    // for now since BLE peripheral is injected separately.
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text('BLE', style: TextStyle(color: Colors.grey)),
-          Row(
-            children: [
-              Icon(Icons.bluetooth_searching, size: 18, color: Colors.blue),
-              SizedBox(width: 4),
-              Text('advertising',
-                  style: TextStyle(
-                      color: Colors.blue, fontWeight: FontWeight.w500)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _SettingsLoadErrorCard extends StatelessWidget {

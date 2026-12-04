@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/validators.dart';
 import '../../../data/providers/location_provider.dart';
-import '../../../domain/models/app_settings.dart';
 import '../../../domain/models/connection_profile.dart';
 
 class ConnectionProfilesScreen extends ConsumerWidget {
@@ -48,14 +48,14 @@ class ConnectionProfilesScreen extends ConsumerWidget {
           : ListView.separated(
               padding: const EdgeInsets.all(16),
               itemCount: profiles.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final profile = profiles[index];
                 return _ProfileCard(
                   profile: profile,
                   onEdit: () => _showEditDialog(context, ref, profile),
                   onDelete: () => _confirmDelete(context, ref, profile),
-                  onApply: () => _applyProfile(ref, profile),
+                  onApply: () => _applyProfile(context, ref, profile),
                 );
               },
             ),
@@ -93,12 +93,15 @@ class ConnectionProfilesScreen extends ConsumerWidget {
       ),
     );
     if (confirmed == true) {
-      ref.read(connectionProfilesProvider.notifier).deleteProfile(profile.id);
+      await ref
+          .read(connectionProfilesProvider.notifier)
+          .deleteProfile(profile.id);
     }
   }
 
-  void _applyProfile(WidgetRef ref, ConnectionProfile profile) {
-    ref.read(appSettingsProvider.notifier).updateSingle((s) => s.copyWith(
+  Future<void> _applyProfile(
+      BuildContext context, WidgetRef ref, ConnectionProfile profile) async {
+    await ref.read(appSettingsProvider.notifier).updateSingle((s) => s.copyWith(
           connectionMethodIndex: profile.connectionMethodIndex,
           targetIpAddress: profile.targetIpAddress,
           targetPort: profile.targetPort,
@@ -108,6 +111,10 @@ class ConnectionProfilesScreen extends ConsumerWidget {
           websocketUrl: profile.websocketUrl,
           taipDeviceId: profile.taipDeviceId,
         ));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Applied "${profile.name}"')),
+    );
   }
 }
 
@@ -128,8 +135,6 @@ class _ProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final methodName = _connectionMethodName(profile.connectionMethodIndex);
-
     return Card(
       child: ListTile(
         contentPadding:
@@ -137,7 +142,7 @@ class _ProfileCard extends StatelessWidget {
         title: Text(profile.name,
             style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(
-          '$methodName · ${profile.targetIpAddress}:${profile.targetPort}',
+          describeProfileEndpoint(profile),
           style: const TextStyle(fontSize: 12),
         ),
         trailing: Row(
@@ -158,26 +163,46 @@ class _ProfileCard extends StatelessWidget {
       ),
     );
   }
+}
 
-  String _connectionMethodName(int index) {
-    switch (index) {
-      case ConnectionMethodPreset.socket:
-        return 'Socket';
-      case ConnectionMethodPreset.tcpClient:
-        return 'TCP Client';
-      case ConnectionMethodPreset.udpClient:
-        return 'UDP';
-      case ConnectionMethodPreset.udpMulticast:
-        return 'Multicast';
-      case ConnectionMethodPreset.udpBroadcast:
-        return 'Broadcast';
-      case ConnectionMethodPreset.taipUdp:
-        return 'TAIP UDP';
-      case ConnectionMethodPreset.webSocket:
-        return 'WebSocket';
-      default:
-        return 'Unknown';
-    }
+/// Human-readable endpoint for the profile's transport.
+String describeProfileEndpoint(ConnectionProfile profile) {
+  final method = connectionMethodName(profile.connectionMethodIndex);
+  switch (profile.connectionMethodIndex) {
+    case ConnectionMethodPreset.socket:
+      return '$method · port ${profile.socketPort}';
+    case ConnectionMethodPreset.udpMulticast:
+      return '$method · ${profile.multicastGroupAddress}:${profile.targetPort}';
+    case ConnectionMethodPreset.udpBroadcast:
+      return '$method · ${profile.targetIpAddress}:${profile.targetPort}';
+    case ConnectionMethodPreset.webSocket:
+      final url = profile.websocketUrl;
+      return url != null && url.isNotEmpty
+          ? '$method · $url'
+          : '$method · ${profile.targetIpAddress}:${profile.websocketPort}';
+    default:
+      return '$method · ${profile.targetIpAddress}:${profile.targetPort}';
+  }
+}
+
+String connectionMethodName(int index) {
+  switch (index) {
+    case ConnectionMethodPreset.socket:
+      return 'Socket';
+    case ConnectionMethodPreset.tcpClient:
+      return 'TCP Client';
+    case ConnectionMethodPreset.udpClient:
+      return 'UDP';
+    case ConnectionMethodPreset.udpMulticast:
+      return 'Multicast';
+    case ConnectionMethodPreset.udpBroadcast:
+      return 'Broadcast';
+    case ConnectionMethodPreset.taipUdp:
+      return 'TAIP UDP';
+    case ConnectionMethodPreset.webSocket:
+      return 'WebSocket';
+    default:
+      return 'Unknown';
   }
 }
 
@@ -199,6 +224,11 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _ipCtrl;
   late final TextEditingController _portCtrl;
+  late final TextEditingController _socketPortCtrl;
+  late final TextEditingController _multicastCtrl;
+  late final TextEditingController _websocketPortCtrl;
+  late final TextEditingController _websocketUrlCtrl;
+  late final TextEditingController _taipIdCtrl;
   late int _methodIndex;
 
   @override
@@ -210,6 +240,17 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
         text: p?.targetIpAddress ?? DefaultSettings.defaultTargetIpAddress);
     _portCtrl = TextEditingController(
         text: (p?.targetPort ?? DefaultSettings.defaultPort).toString());
+    _socketPortCtrl = TextEditingController(
+        text: (p?.socketPort ?? DefaultSettings.defaultPort).toString());
+    _multicastCtrl = TextEditingController(
+        text: p?.multicastGroupAddress ??
+            DefaultSettings.defaultMulticastAddress);
+    _websocketPortCtrl = TextEditingController(
+        text: (p?.websocketPort ?? DefaultSettings.defaultWebsocketPort)
+            .toString());
+    _websocketUrlCtrl = TextEditingController(text: p?.websocketUrl ?? '');
+    _taipIdCtrl = TextEditingController(
+        text: p?.taipDeviceId ?? DefaultSettings.defaultTaipDeviceId);
     _methodIndex =
         p?.connectionMethodIndex ?? ConnectionMethodPreset.socket;
   }
@@ -219,27 +260,32 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
     _nameCtrl.dispose();
     _ipCtrl.dispose();
     _portCtrl.dispose();
+    _socketPortCtrl.dispose();
+    _multicastCtrl.dispose();
+    _websocketPortCtrl.dispose();
+    _websocketUrlCtrl.dispose();
+    _taipIdCtrl.dispose();
     super.dispose();
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
+
     final id = widget.existing?.id ??
-        DateTime.now().millisecondsSinceEpoch.toString();
+        DateTime.now().microsecondsSinceEpoch.toString();
     final profile = ConnectionProfile(
       id: id,
       name: _nameCtrl.text.trim(),
       connectionMethodIndex: _methodIndex,
       targetIpAddress: _ipCtrl.text.trim(),
       targetPort: int.parse(_portCtrl.text.trim()),
-      multicastGroupAddress: widget.existing?.multicastGroupAddress ??
-          DefaultSettings.defaultMulticastAddress,
-      socketPort: widget.existing?.socketPort ?? DefaultSettings.defaultPort,
-      websocketPort:
-          widget.existing?.websocketPort ?? DefaultSettings.defaultWebsocketPort,
-      websocketUrl: widget.existing?.websocketUrl,
-      taipDeviceId:
-          widget.existing?.taipDeviceId ?? DefaultSettings.defaultTaipDeviceId,
+      multicastGroupAddress: _multicastCtrl.text.trim(),
+      socketPort: int.parse(_socketPortCtrl.text.trim()),
+      websocketPort: int.parse(_websocketPortCtrl.text.trim()),
+      websocketUrl: _websocketUrlCtrl.text.trim().isEmpty
+          ? null
+          : _websocketUrlCtrl.text.trim(),
+      taipDeviceId: _taipIdCtrl.text.trim(),
     );
     widget.onSave(profile);
     Navigator.pop(context);
@@ -247,6 +293,11 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isSocket = _methodIndex == ConnectionMethodPreset.socket;
+    final isWebSocket = _methodIndex == ConnectionMethodPreset.webSocket;
+    final isMulticast =
+        _methodIndex == ConnectionMethodPreset.udpMulticast;
+
     return AlertDialog(
       title: Text(widget.existing == null ? 'New Profile' : 'Edit Profile'),
       content: SingleChildScrollView(
@@ -292,28 +343,63 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                 onChanged: (v) => setState(() => _methodIndex = v!),
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                controller: _ipCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Target IP Address'),
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Required' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _portCtrl,
-                decoration: const InputDecoration(labelText: 'Port'),
-                keyboardType: TextInputType.number,
-                validator: (v) {
-                  final n = int.tryParse(v ?? '');
-                  if (n == null || n < 1 || n > 65535) {
-                    return 'Enter a valid port (1–65535)';
-                  }
-                  return null;
-                },
-              ),
+              if (isSocket)
+                TextFormField(
+                  controller: _socketPortCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Listening Port'),
+                  keyboardType: TextInputType.number,
+                  validator: (v) => validatePort(v),
+                ),
+              if (isMulticast)
+                TextFormField(
+                  controller: _multicastCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Multicast Group'),
+                  validator: validateMulticastAddress,
+                ),
+              if (isWebSocket)
+                TextFormField(
+                  controller: _websocketUrlCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'WebSocket URL (optional)',
+                    hintText: 'ws://192.168.1.100:8080',
+                  ),
+                  validator: validateWebSocketUrl,
+                ),
+              if (!isSocket) ...[
+                if (!isMulticast) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _ipCtrl,
+                    decoration: InputDecoration(
+                      labelText: isWebSocket
+                          ? 'Fallback Host'
+                          : 'Target IP Address',
+                    ),
+                    validator: validateIpAddress,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller:
+                      isWebSocket ? _websocketPortCtrl : _portCtrl,
+                  decoration: InputDecoration(
+                    labelText: isWebSocket ? 'WebSocket Port' : 'Target Port',
+                  ),
+                  keyboardType: TextInputType.number,
+                  validator: (v) => validatePort(v),
+                ),
+              ],
+              if (_methodIndex == ConnectionMethodPreset.taipUdp) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _taipIdCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'TAIP Device ID'),
+                  validator: validateTaipDeviceId,
+                ),
+              ],
             ],
           ),
         ),

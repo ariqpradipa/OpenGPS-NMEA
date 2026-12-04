@@ -60,13 +60,20 @@ String? validateWebSocketUrl(String? value) {
   }
 }
 
-/// Returns `null` when [value] is a non-empty TAIP device ID.
+/// Returns `null` when [value] is a valid TAIP device ID.
+///
+/// TAIP reserves four alphanumeric characters for the vehicle ID; shorter
+/// values are padded by the encoder, longer ones cannot be represented.
 String? validateTaipDeviceId(String? value) {
-  if (value == null || value.trim().isEmpty) {
+  final id = value?.trim() ?? '';
+  if (id.isEmpty) {
     return 'Device ID cannot be empty';
   }
-  if (value.trim().length > 8) {
-    return 'Device ID must be 8 characters or fewer';
+  if (id.length > 4) {
+    return 'Device ID must be 4 characters or fewer';
+  }
+  if (!RegExp(r'^[A-Za-z0-9]+$').hasMatch(id)) {
+    return 'Use letters and digits only';
   }
   return null;
 }
