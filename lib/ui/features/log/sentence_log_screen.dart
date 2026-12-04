@@ -44,7 +44,8 @@ class SentenceLogScreen extends ConsumerWidget {
                   Icon(Icons.signal_wifi_off, size: 48, color: Colors.grey),
                   SizedBox(height: 12),
                   Text(
-                    'No sentences yet.\nStart transmission to see output here.',
+                    'Nothing has been sent yet.\nStart transmission and connect '
+                    'a receiver to see the accepted frames here.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.grey),
                   ),

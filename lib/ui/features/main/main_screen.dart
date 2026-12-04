@@ -40,6 +40,12 @@ class _MainScreenState extends ConsumerState<MainScreen>
     if (state == AppLifecycleState.resumed) {
       // Verify transmitter is still healthy after returning from background.
       ref.read(transmissionCoordinatorProvider.notifier).verifyHealth();
+
+      // A denied permission is only fixable in the system settings, so re-run
+      // the location pipeline when we come back from there.
+      if (ref.read(rawPositionStreamProvider).hasError) {
+        ref.invalidate(rawPositionStreamProvider);
+      }
     }
   }
 
