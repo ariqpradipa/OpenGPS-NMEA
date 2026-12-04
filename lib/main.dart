@@ -26,8 +26,10 @@ void main() {
   // (e.g., errors thrown in isolates, platform channel callbacks).
   PlatformDispatcher.instance.onError = (error, stack) {
     debugPrint('[CRASH] Platform error: $error\n$stack');
-    // Return true to mark the error as handled and suppress the crash.
-    return true;
+    // In debug, let the error surface so it is not silently swallowed while
+    // developing. In release, keep the app alive: a background transmission
+    // failure must not take down the UI that lets the user stop sharing.
+    return !kDebugMode;
   };
 
   runApp(const ProviderScope(child: OpenGpsNmeaApp()));

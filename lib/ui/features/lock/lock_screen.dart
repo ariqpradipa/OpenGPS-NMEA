@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/utils/password_hasher.dart';
 import '../../../data/providers/location_provider.dart';
+import '../../../data/providers/session_provider.dart';
 
 class LockScreen extends ConsumerStatefulWidget {
   const LockScreen({super.key});
@@ -24,22 +25,35 @@ class _LockScreenState extends ConsumerState<LockScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final input = _controller.text;
     if (input.isEmpty) {
       setState(() => _errorText = 'Enter the password');
       return;
     }
 
+    final destination =
+        GoRouterState.of(context).uri.queryParameters['from'] ?? '/settings';
     final storedHash = ref.read(appSettingsProvider).passwordHash;
     if (storedHash == null) {
-      context.pop();
+      ref.read(sessionUnlockedProvider.notifier).unlock();
+      context.go(destination);
       return;
     }
 
     if (verifyPassword(input, storedHash)) {
       HapticFeedback.lightImpact();
-      context.go('/settings');
+      if (needsRehash(storedHash)) {
+        // Upgrade a legacy or lower-cost hash now that the password is known.
+        await ref
+            .read(appSettingsProvider.notifier)
+            .updateSingle(
+              (settings) =>
+                  settings.copyWith(passwordHash: hashPassword(input)),
+            );
+      }
+      ref.read(sessionUnlockedProvider.notifier).unlock();
+      if (mounted) context.go(destination);
     } else {
       HapticFeedback.heavyImpact();
       setState(() {

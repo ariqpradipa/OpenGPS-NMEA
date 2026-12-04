@@ -27,6 +27,9 @@ dependencies:
   # Network info (Wi-Fi IP, hotspot detection)
   network_info_plus: ^8.2.2
 
+  # Password hashing (PBKDF2-HMAC-SHA-256)
+  crypto: ^3.0.7
+
   # Immutable models
   freezed_annotation: ^3.1.0
   json_annotation: ^4.12.0
