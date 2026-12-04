@@ -42,15 +42,20 @@ each sentence keeps its own terminator so receivers can still split them.
 Timestamps are always UTC. Unknown values (speed, course, altitude) are emitted
 as empty fields rather than as zero, because zero is a meaningful measurement.
 
-Some fields cannot be read from phone location APIs. They are **simulated** and
-documented as such in `lib/domain/protocols/nmea/nmea_builder.dart`:
+Some fields cannot be read from phone location APIs. They are **simulated**, and
+listed with the exact constants in [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md):
 
 - GGA: fix quality, satellite count, HDOP, geoid separation, DGPS age/station
-- GSA: satellite IDs and DOP values (and GSA is only sent when there is a fix)
+- GSA: satellite IDs and DOP values
+- PASHR: roll, pitch, heave and accuracy constants
 
-GSA and PASHR are suppressed when the observation cannot support them (no fix,
-no course). GPS course over ground is used for the HDG/HDM/HDT heading fields;
-magnetic variation and deviation are left empty rather than invented.
+Nothing is emitted that the observation cannot support: GGA/GLL/RMC/VTG and GSA
+require a valid fix, PASHR requires a course, and GPTXT requires usable text.
+GPS course over ground is used for the HDG/HDM/HDT heading fields; magnetic
+variation and deviation are left empty rather than invented.
+
+[`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) has the full sentence matrix and
+reference frames for both protocols.
 
 ### TAIP
 
@@ -90,13 +95,27 @@ entitlement; without it the operating system blocks that traffic.
 When "Keep updating in background" is enabled:
 
 - **Android** runs a location foreground service with an ongoing notification.
-  The app needs the "Allow all the time" location permission.
+  The app needs the "Allow all the time" location permission, and on Android 13+
+  notifications should be allowed so that notification stays visible.
 - **iOS** enables background location updates and shows the system location
   indicator. iOS requires the "Always" permission; the app asks for the
   upgrade when the setting is on.
 
 Battery use is significantly higher with continuous high-accuracy updates.
 Lower the update rate or accuracy preset if the device must last.
+
+## Settings lock
+
+The optional lock protects the settings and connection-profile screens, not the
+position feed. It is enforced by the router, so it applies to every route and
+not just to the icon on the main screen; unlocking opens a session that is
+cleared as soon as the app is paused. Passwords are stored as salted
+PBKDF2-HMAC-SHA-256 hashes (120,000 iterations) and hashes written by older
+versions are upgraded on the next successful unlock.
+
+Anyone who can modify the app's storage can remove the lock, and the lock does
+nothing to authenticate the network transports. Treat it as a convenience for a
+device you hand to someone else, not as protection for the position stream.
 
 ## Architecture
 
@@ -131,8 +150,8 @@ with freezed.
 
 ## Getting started
 
-Requirements: Flutter 3.44 (Dart 3.12), Xcode 15+ for iOS, Android SDK for
-Android. iOS deployment target 13.
+Requirements: Flutter 3.44 (Dart 3.12); iOS 13+ with Xcode 15+; Android 7.0
+(API 24) or newer.
 
 ```bash
 git clone https://github.com/ariqpradipa/OpenGPS-NMEA.git
@@ -160,9 +179,17 @@ dart format --output=none --set-exit-if-changed lib test integration_test
 ```
 
 The unit suite covers the protocol encoders against reference vectors, the
-observation mapper, the rate limiter, the transmission lifecycle (including
-stop-vs-restart and stop-during-start), settings migration and the UI screens.
-CI runs analyze, format, tests and both platform builds on every pull request.
+observation mapper, the rate limiter, the transmission lifecycle
+(including stop-vs-restart and stop-during-start), settings migration, the
+router lock and the UI screens. CI runs format, analyze, the tests and both
+platform builds on every pull request.
+
+The integration tests need a device or emulator because they exercise the real
+location plugin and sockets:
+
+```bash
+flutter test integration_test -d <device-id>
+```
 
 ## Privacy and safety
 
@@ -175,6 +202,13 @@ This is not a certified navigation source. It reports a phone's location,
 which is fused and not raw GNSS, and some NMEA quality fields are simulated as
 described above. Do not rely on it as the sole position source for
 safety-critical navigation.
+
+## Project documents
+
+- [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) — sentence matrix, TAIP field layout,
+  reference frames, known protocol limitations.
+- [`CHANGELOG.md`](CHANGELOG.md) — what changed, including breaking wire-format
+  changes and how existing installations migrate.
 
 ## License
 

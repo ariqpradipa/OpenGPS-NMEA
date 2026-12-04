@@ -57,9 +57,14 @@ void main() {
       expect(() => buildNmeaSentence('GP', 'TXT', 'café'), throwsArgumentError);
     });
 
-    test('rejects sentences longer than the 82 character limit', () {
+    test('accepts a sentence that is exactly 82 characters', () {
+      final sentence = buildNmeaSentence('GP', 'TXT', 'x' * 70);
+      expect(sentence.length, nmeaMaxSentenceLength);
+    });
+
+    test('rejects a sentence one character over the limit', () {
       expect(
-        () => buildNmeaSentence('GP', 'TXT', 'x' * 80),
+        () => buildNmeaSentence('GP', 'TXT', 'x' * 71),
         throwsArgumentError,
       );
     });

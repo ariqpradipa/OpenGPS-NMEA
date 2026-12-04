@@ -79,8 +79,11 @@ String sanitizeNmeaText(
 
 /// Whether every byte of [body] is printable ASCII and the framed sentence
 /// fits within [nmeaMaxSentenceLength].
+///
+/// The frame adds `$`, `*`, two checksum digits and CRLF, so the body may be at
+/// most [nmeaMaxSentenceLength] - 6 characters long.
 bool isValidNmeaBody(String body) {
-  if (body.length + 5 > nmeaMaxSentenceLength) return false;
+  if (body.length + 6 > nmeaMaxSentenceLength) return false;
   for (final unit in body.codeUnits) {
     if (unit < 0x20 || unit > 0x7E) return false;
   }
@@ -93,7 +96,7 @@ void _ensureValidBody(String body) {
       body,
       'sentence',
       'must be printable ASCII no longer than '
-          '${nmeaMaxSentenceLength - 5} characters',
+          '${nmeaMaxSentenceLength - 6} characters',
     );
   }
 }

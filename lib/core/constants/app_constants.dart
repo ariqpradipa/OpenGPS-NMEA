@@ -58,7 +58,6 @@ abstract class NetworkPreset {
   static const int wifi = 0;
   static const int cellular = 1;
   static const int hotspot = 2;
-  static const int ble = 3;
 }
 
 /// Speed unit presets for display and export.

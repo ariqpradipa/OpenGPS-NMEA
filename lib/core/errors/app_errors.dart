@@ -53,11 +53,6 @@ class NetworkUnavailableError extends AppError {
     : super('Network is unavailable', code: 'NET_UNAVAILABLE', cause: cause);
 }
 
-class BluetoothUnavailableError extends AppError {
-  const BluetoothUnavailableError({Object? cause})
-    : super('Bluetooth is unavailable', code: 'BT_UNAVAILABLE', cause: cause);
-}
-
 class InvalidAddressError extends AppError {
   final String address;
 
