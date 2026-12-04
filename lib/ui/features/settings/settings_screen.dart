@@ -17,6 +17,16 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
 
+    ref.listen(settingsPersistenceErrorProvider, (_, message) {
+      if (message == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    });
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Settings'),
@@ -82,13 +92,7 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
     if (confirmed == true) {
-      final repo = ref.read(settingsRepositoryProvider).value;
-      if (repo != null) {
-        await repo.resetToDefaults();
-        ref
-            .read(appSettingsProvider.notifier)
-            .updateSettings(AppSettings.defaults());
-      }
+      await ref.read(appSettingsProvider.notifier).resetToDefaults();
     }
   }
 }

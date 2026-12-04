@@ -53,7 +53,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
         ref.watch(appSettingsProvider.select((s) => s.bleEnabled));
     final networkInfo = ref.watch(networkInfoProvider);
     final txState = ref.watch(transmissionCoordinatorProvider);
-    final settingsReady = ref.watch(settingsReadyProvider);
+    final settingsState = ref.watch(settingsLoadStateProvider);
     final passwordHash =
         ref.watch(appSettingsProvider.select((s) => s.passwordHash));
 
@@ -101,10 +101,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (!settingsReady)
+          if (settingsState == SettingsLoadState.loading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(child: CircularProgressIndicator()),
+            )
+          else if (settingsState == SettingsLoadState.failed)
+            _SettingsLoadErrorCard(
+              onRetry: () => ref.invalidate(settingsRepositoryProvider),
             )
           else ...[
             _buildToggleCard(txState.isActive, txState),
@@ -292,6 +296,47 @@ class _MainScreenState extends ConsumerState<MainScreen>
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SettingsLoadErrorCard extends StatelessWidget {
+  final VoidCallback onRetry;
+
+  const _SettingsLoadErrorCard({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: colorScheme.error),
+                const SizedBox(width: 8),
+                const Text(
+                  'Settings could not be loaded',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'The app is running with default settings and changes may not '
+              'be saved.',
+            ),
+            const SizedBox(height: 12),
+            FilledButton.tonal(
+              onPressed: onRetry,
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
       ),
     );
   }

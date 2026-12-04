@@ -152,4 +152,48 @@ abstract class SettingsKeys {
   static const String gptxtEnabled = 'gptxtEnabled';
   static const String speedUnitIndex = 'speedUnitIndex';
   static const String connectionProfiles = 'connectionProfiles';
+
+  /// Every legacy per-key entry. Used once to migrate installations that
+  /// stored each setting under its own key.
+  static const List<String> all = [
+    protocolIndex,
+    connectionMethodIndex,
+    networkIndex,
+    frequencyIndex,
+    accuracyIndex,
+    operateInBackground,
+    sendInOneTransmission,
+    highContrast,
+    trueNorth,
+    operateWhenTerminated,
+    disableWhenStatic,
+    displayDecimalMinutes,
+    passwordHash,
+    targetIpAddress,
+    targetPort,
+    multicastGroupAddress,
+    socketPort,
+    websocketPort,
+    websocketUrl,
+    taipDeviceId,
+    taipPvEnabled,
+    taipAlEnabled,
+    bleEnabled,
+    bleDeviceName,
+    customGptxt,
+    staticThresholdMeters,
+    ggaEnabled,
+    gllEnabled,
+    gsaEnabled,
+    hdgEnabled,
+    hdmEnabled,
+    hdtEnabled,
+    rmcEnabled,
+    vtgEnabled,
+    zdaEnabled,
+    pashrEnabled,
+    gptxtEnabled,
+    speedUnitIndex,
+    connectionProfiles,
+  ];
 }

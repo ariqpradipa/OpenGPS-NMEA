@@ -11,6 +11,7 @@ import '../../domain/models/gps_position.dart';
 import '../../domain/models/network_info.dart';
 import '../../domain/services/position_throttle.dart';
 import '../mappers/position_mapper.dart';
+import '../repositories/settings_codec.dart';
 import '../repositories/settings_repository.dart';
 import '../services/location_service.dart';
 
@@ -27,126 +28,101 @@ final locationServiceProvider = Provider<LocationService>((ref) {
   return service;
 });
 
+/// Coarse state of the settings document, so the UI does not have to
+/// interpret an [AsyncValue] itself.
+enum SettingsLoadState { loading, ready, failed }
+
+final settingsLoadStateProvider = Provider<SettingsLoadState>((ref) {
+  final repository = ref.watch(settingsRepositoryProvider);
+  if (repository.hasValue) return SettingsLoadState.ready;
+  if (repository.hasError) return SettingsLoadState.failed;
+  return SettingsLoadState.loading;
+});
+
+/// True once the settings document has been read from storage.
+final settingsReadyProvider = Provider<bool>(
+    (ref) => ref.watch(settingsLoadStateProvider) == SettingsLoadState.ready);
+
+/// The settings document could not be read; the app runs on defaults.
+final settingsLoadErrorProvider =
+    Provider<Object?>((ref) => ref.watch(settingsRepositoryProvider).error);
+
+/// Last persistence failure, surfaced by the settings screen.
+class SettingsPersistenceErrorNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void report(Object error) {
+    state = 'Settings could not be saved: $error';
+  }
+
+  void clear() => state = null;
+}
+
+final settingsPersistenceErrorProvider =
+    NotifierProvider<SettingsPersistenceErrorNotifier, String?>(
+  SettingsPersistenceErrorNotifier.new,
+);
+
 class AppSettingsNotifier extends Notifier<AppSettings> {
+  /// Kept outside `state` because a rebuild triggered by the repository
+  /// finishing its load must not discard an edit the user already made.
+  AppSettings _current = AppSettings.defaults();
+  bool _userEdited = false;
+
   @override
   AppSettings build() {
-    final repoAsync = ref.watch(settingsRepositoryProvider);
-    return repoAsync.when(
-      data: _loadFromRepo,
-      loading: () => AppSettings.defaults(),
-      error: (_, __) => AppSettings.defaults(),
-    );
+    final repository = ref.watch(settingsRepositoryProvider).value;
+    if (repository != null && !_userEdited) {
+      _current = repository.settings;
+    }
+    return _current;
   }
 
-  AppSettings _loadFromRepo(SettingsRepository repo) {
-    return AppSettings(
-      protocolIndex: repo.protocolIndex,
-      connectionMethodIndex: repo.connectionMethodIndex,
-      networkIndex: repo.networkIndex,
-      frequencyIndex: repo.frequencyIndex,
-      accuracyIndex: repo.accuracyIndex,
-      operateInBackground: repo.operateInBackground,
-      sendInOneTransmission: repo.sendInOneTransmission,
-      highContrast: repo.highContrast,
-      trueNorth: repo.trueNorth,
-      operateWhenTerminated: repo.operateWhenTerminated,
-      disableWhenStatic: repo.disableWhenStatic,
-      displayDecimalMinutes: repo.displayDecimalMinutes,
-      passwordHash: repo.passwordHash,
-      targetIpAddress: repo.targetIpAddress,
-      targetPort: repo.targetPort,
-      multicastGroupAddress: repo.multicastGroupAddress,
-      socketPort: repo.socketPort,
-      taipDeviceId: repo.taipDeviceId,
-      bleEnabled: repo.bleEnabled,
-      bleDeviceName: repo.bleDeviceName,
-      customGptxt: repo.customGptxt,
-      websocketPort: repo.websocketPort,
-      websocketUrl: repo.websocketUrl,
-      staticThresholdMeters: repo.staticThresholdMeters,
-      speedUnitIndex: repo.speedUnitIndex,
-      ggaEnabled: repo.ggaEnabled,
-      gllEnabled: repo.gllEnabled,
-      gsaEnabled: repo.gsaEnabled,
-      hdgEnabled: repo.hdgEnabled,
-      hdmEnabled: repo.hdmEnabled,
-      hdtEnabled: repo.hdtEnabled,
-      rmcEnabled: repo.rmcEnabled,
-      vtgEnabled: repo.vtgEnabled,
-      zdaEnabled: repo.zdaEnabled,
-      pashrEnabled: repo.pashrEnabled,
-      gptxtEnabled: repo.gptxtEnabled,
-      taipPvEnabled: repo.taipPvEnabled,
-      taipAlEnabled: repo.taipAlEnabled,
-    );
+  Future<void> updateSettings(AppSettings settings) =>
+      _apply(settings.sanitized());
+
+  Future<void> updateSingle(AppSettings Function(AppSettings) setter) =>
+      _apply(setter(_current).sanitized());
+
+  /// Restores defaults for settings *and* profiles, keeping both notifiers and
+  /// storage in agreement.
+  Future<void> resetToDefaults() async {
+    _userEdited = true;
+    _current = AppSettings.defaults();
+    state = _current;
+
+    final repository = ref.read(settingsRepositoryProvider).value;
+    if (repository != null) {
+      try {
+        await repository.reset();
+        ref.read(settingsPersistenceErrorProvider.notifier).clear();
+      } catch (e) {
+        ref.read(settingsPersistenceErrorProvider.notifier).report(e);
+      }
+    }
+
+    ref.read(connectionProfilesProvider.notifier).replaceAll(const []);
   }
 
-  Future<void> updateSettings(AppSettings settings) async {
-    state = settings;
-    await _persist();
-  }
-
-  Future<void> updateSingle(AppSettings Function(AppSettings) setter) async {
-    state = setter(state);
+  Future<void> _apply(AppSettings next) async {
+    _userEdited = true;
+    _current = next;
+    state = next;
     await _persist();
   }
 
   Future<void> _persist() async {
-    final repo = ref.read(settingsRepositoryProvider).value;
-    if (repo == null) {
-      // Repository not yet loaded — skip silently but log in debug.
-      assert(false, '[AppSettingsNotifier] persist called before repo loaded');
-      return;
-    }
+    final repository = ref.read(settingsRepositoryProvider).value;
+    // Editing before the document is loaded is allowed; the value is kept in
+    // memory and written by the next save once the repository is available.
+    if (repository == null) return;
     try {
-      await _saveToRepo(repo, state);
+      await repository.saveSettings(_current);
+      ref.read(settingsPersistenceErrorProvider.notifier).clear();
     } catch (e) {
-      // Surface the error as a provider error so the UI can react.
-      throw StateError('Failed to persist settings: $e');
+      ref.read(settingsPersistenceErrorProvider.notifier).report(e);
     }
-  }
-
-  static Future<void> _saveToRepo(SettingsRepository repo, AppSettings s) {
-    return Future.wait([
-      repo.setProtocolIndex(s.protocolIndex),
-      repo.setConnectionMethodIndex(s.connectionMethodIndex),
-      repo.setNetworkIndex(s.networkIndex),
-      repo.setFrequencyIndex(s.frequencyIndex),
-      repo.setAccuracyIndex(s.accuracyIndex),
-      repo.setOperateInBackground(s.operateInBackground),
-      repo.setSendInOneTransmission(s.sendInOneTransmission),
-      repo.setHighContrast(s.highContrast),
-      repo.setTrueNorth(s.trueNorth),
-      repo.setOperateWhenTerminated(s.operateWhenTerminated),
-      repo.setDisableWhenStatic(s.disableWhenStatic),
-      repo.setDisplayDecimalMinutes(s.displayDecimalMinutes),
-      repo.setPasswordHash(s.passwordHash),
-      repo.setTargetIpAddress(s.targetIpAddress),
-      repo.setTargetPort(s.targetPort),
-      repo.setMulticastGroupAddress(s.multicastGroupAddress),
-      repo.setSocketPort(s.socketPort),
-      repo.setTaipDeviceId(s.taipDeviceId),
-      repo.setBleEnabled(s.bleEnabled),
-      repo.setBleDeviceName(s.bleDeviceName),
-      repo.setCustomGptxt(s.customGptxt),
-      repo.setWebsocketPort(s.websocketPort),
-      repo.setWebsocketUrl(s.websocketUrl),
-      repo.setStaticThresholdMeters(s.staticThresholdMeters),
-      repo.setSpeedUnitIndex(s.speedUnitIndex),
-      repo.setGgaEnabled(s.ggaEnabled),
-      repo.setGllEnabled(s.gllEnabled),
-      repo.setGsaEnabled(s.gsaEnabled),
-      repo.setHdgEnabled(s.hdgEnabled),
-      repo.setHdmEnabled(s.hdmEnabled),
-      repo.setHdtEnabled(s.hdtEnabled),
-      repo.setRmcEnabled(s.rmcEnabled),
-      repo.setVtgEnabled(s.vtgEnabled),
-      repo.setZdaEnabled(s.zdaEnabled),
-      repo.setPashrEnabled(s.pashrEnabled),
-      repo.setGptxtEnabled(s.gptxtEnabled),
-      repo.setTaipPvEnabled(s.taipPvEnabled),
-      repo.setTaipAlEnabled(s.taipAlEnabled),
-    ]);
   }
 }
 
@@ -155,46 +131,45 @@ final appSettingsProvider =
   AppSettingsNotifier.new,
 );
 
-/// Whether the settings repository has finished loading.
-final settingsReadyProvider = Provider<bool>((ref) {
-  return ref.watch(settingsRepositoryProvider).hasValue;
-});
-
 // ── Connection profiles ───────────────────────────────────────────────────────
 
-class ConnectionProfilesNotifier
-    extends Notifier<List<ConnectionProfile>> {
+class ConnectionProfilesNotifier extends Notifier<List<ConnectionProfile>> {
   @override
   List<ConnectionProfile> build() {
-    final repoAsync = ref.watch(settingsRepositoryProvider);
-    return repoAsync.when(
-      data: (repo) => repo.connectionProfiles,
-      loading: () => [],
-      error: (_, __) => [],
-    );
+    final repository = ref.watch(settingsRepositoryProvider).value;
+    return repository?.connectionProfiles ?? const [];
   }
 
   Future<void> saveProfile(ConnectionProfile profile) async {
-    final existing = List<ConnectionProfile>.from(state);
-    final idx = existing.indexWhere((p) => p.id == profile.id);
-    if (idx >= 0) {
-      existing[idx] = profile;
+    final next = List<ConnectionProfile>.from(state);
+    final index = next.indexWhere((p) => p.id == profile.id);
+    if (index >= 0) {
+      next[index] = profile;
     } else {
-      existing.add(profile);
+      next.add(profile);
     }
-    state = existing;
-    await _persist();
+    await replaceAll(next);
   }
 
   Future<void> deleteProfile(String id) async {
-    state = state.where((p) => p.id != id).toList();
-    await _persist();
+    await replaceAll(state.where((p) => p.id != id).toList());
   }
 
-  Future<void> _persist() async {
-    final repo = ref.read(settingsRepositoryProvider).value;
-    if (repo == null) return;
-    await repo.setConnectionProfiles(state);
+  Future<void> replaceAll(
+    List<ConnectionProfile> profiles, {
+    bool persist = true,
+  }) async {
+    state = List<ConnectionProfile>.unmodifiable(profiles);
+    if (!persist) return;
+
+    final repository = ref.read(settingsRepositoryProvider).value;
+    if (repository == null) return;
+    try {
+      await repository.saveConnectionProfiles(state);
+      ref.read(settingsPersistenceErrorProvider.notifier).clear();
+    } catch (e) {
+      ref.read(settingsPersistenceErrorProvider.notifier).report(e);
+    }
   }
 }
 
