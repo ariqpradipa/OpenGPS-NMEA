@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opengps_nmea/core/utils/nmea_utils.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/models/gps_position.dart';
 import 'package:opengps_nmea/domain/protocols/nmea/nmea_builder.dart';
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
-/// Reference position matching the known NMEA test vector:
-/// 48°25.95722′N, 017°00.27029′E, alt 159.4 m, spd 5.14444 m/s, hdg 84.4
+/// 48°25.9572′N, 017°00.2700′E, alt 159.4 m, speed 5.14444 m/s, course 84.4°.
 GpsPosition _referencePosition() => GpsPosition(
       latitude: 48.43262,
       longitude: 17.00450,
@@ -32,45 +32,50 @@ AppSettings _allEnabled() => AppSettings.defaults().copyWith(
       customGptxt: 'Hello',
     );
 
-/// Strip checksum so we can verify the body independently.
+/// Strip the framing so the body can be asserted independently.
 String _body(String sentence) {
-  // $BODY*XX\r\n → BODY
-  final s = sentence.substring(1); // drop $
-  final star = s.indexOf('*');
-  return s.substring(0, star);
+  expect(sentence, startsWith(r'$'));
+  expect(sentence, endsWith('\r\n'));
+  final star = sentence.lastIndexOf('*');
+  expect(star, greaterThan(0));
+  return sentence.substring(1, star);
+}
+
+/// Recompute the checksum from the body and compare with the framed value.
+void _expectValidChecksum(String sentence) {
+  final star = sentence.lastIndexOf('*');
+  final body = sentence.substring(1, star);
+  final checksum = sentence.substring(star + 1, star + 3);
+  expect(checksum, formatNmeaChecksum(nmeaChecksum(body)));
 }
 
 void main() {
-  final builder = const NmeaBuilder();
+  const builder = NmeaBuilder();
 
-  // ── GGA ────────────────────────────────────────────────────────────
   group('buildGga', () {
-    test('produces correct body for reference position', () {
-      final pos = _referencePosition();
-      final result = builder.buildGga(pos, _allEnabled());
-      expect(result, startsWith('\$GPGGA,'));
-      expect(result, endsWith('\r\n'));
-
-      final body = _body(result);
-      // time=115922.000, lat=4825.95722,N, lon=01700.27029,E
-      // fix=1, sats=8, hdop=0.9, alt=159.4,M, geoid=46.9,M, dgps_age=0, stn=2
-      // nmeaLatToField(48.43262) → 4825.95720,N
-      // nmeaLonToField(17.00450) → 01700.27000,E
+    test('produces the reference body', () {
+      final result = builder.buildGga(_referencePosition(), _allEnabled());
+      expect(result, startsWith(r'$GPGGA,'));
       expect(
-        body,
-        'GPGGA,115922.000,4825.95720,N,01700.27000,E,1,8,0.9,159.4,M,46.9,M,0,2',
+        _body(result),
+        'GPGGA,115922.000,4825.9572,N,01700.2700,E,1,8,0.9,159.4,M,46.9,M,0,2',
       );
+      _expectValidChecksum(result);
     });
 
-    test('checksum matches known reference', () {
-      final pos = _referencePosition();
-      final result = builder.buildGga(pos, _allEnabled());
-      // Known: body without ms is 0x77. With .000 we get a different checksum.
-      // Just validate the format contains *XX
-      expect(result, contains('*'));
-      final star = result.indexOf('*');
-      final cs = result.substring(star + 1, star + 3);
-      expect(cs, isNot(isEmpty));
+    test('emits UTC time regardless of the DateTime timezone', () {
+      final utc = DateTime.utc(2024, 6, 15, 23, 30, 5);
+      final result =
+          builder.buildGga(_referencePosition().copyWith(timestamp: utc.toLocal()), _allEnabled());
+      expect(_body(result), contains(',233005.000,'));
+    });
+
+    test('leaves the altitude field empty when it is unknown', () {
+      final result = builder.buildGga(
+        _referencePosition().copyWith(altitude: null),
+        _allEnabled(),
+      );
+      expect(_body(result), contains(',0.9,,M,46.9,M,'));
     });
 
     test('returns empty string when hasFix is false', () {
@@ -79,294 +84,330 @@ void main() {
     });
   });
 
-  // ── GLL ────────────────────────────────────────────────────────────
   group('buildGll', () {
-    test('produces correct body for reference position', () {
-      final pos = _referencePosition();
-      final result = builder.buildGll(pos, _allEnabled());
-      expect(result, startsWith('\$GPGLL,'));
-      final body = _body(result);
-      expect(body, 'GPGLL,4825.95720,N,01700.27000,E,115922.000,A,A');
+    test('produces the reference body', () {
+      final result = builder.buildGll(_referencePosition(), _allEnabled());
+      expect(
+        _body(result),
+        'GPGLL,4825.9572,N,01700.2700,E,115922.000,A,A',
+      );
+      _expectValidChecksum(result);
     });
 
     test('returns empty when no fix', () {
-      final pos = _referencePosition().copyWith(hasFix: false);
-      expect(builder.buildGll(pos, _allEnabled()), '');
+      expect(
+        builder.buildGll(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        '',
+      );
     });
   });
 
-  // ── GSA ────────────────────────────────────────────────────────────
   group('buildGsa', () {
-    test('is fully hardcoded and does not need position', () {
-      final result = builder.buildGsa(_allEnabled());
-      expect(result, startsWith('\$GPGSA,'));
-      final body = _body(result);
+    test('produces the simulated satellite/DOP body for a fix', () {
+      final result = builder.buildGsa(_referencePosition(), _allEnabled());
       expect(
-        body,
+        _body(result),
         'GPGSA,A,3,03,04,05,06,07,08,09,10,11,12,13,14,1.23,4.56,7.89,1',
       );
+      _expectValidChecksum(result);
     });
 
-    test('same output regardless of position', () {
-      final a = builder.buildGsa(AppSettings.defaults());
-      GpsPosition(
-        latitude: 0,
-        longitude: 0,
-        timestamp: DateTime.utc(2020),
-        hasFix: false,
+    test('is suppressed when there is no fix', () {
+      expect(
+        builder.buildGsa(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        '',
       );
-      // GSA doesn't take position, so just confirm it's consistent
-      final b = builder.buildGsa(AppSettings.defaults());
-      expect(a, b);
     });
   });
 
-  // ── HDG ────────────────────────────────────────────────────────────
-  group('buildHdg', () {
-    test('produces HCHDG with heading 1 decimal', () {
-      final pos = _referencePosition();
-      final result = builder.buildHdg(pos, _allEnabled());
-      expect(result, startsWith('\$HCHDG,'));
-      final body = _body(result);
-      expect(body, 'HCHDG,84.4,,,5.0,E');
+  group('heading sentences', () {
+    test('HDG reports the course and leaves deviation/variation empty', () {
+      final result = builder.buildHdg(_referencePosition(), _allEnabled());
+      expect(_body(result), 'HCHDG,84.4,,,,');
+      _expectValidChecksum(result);
     });
 
-    test('returns empty when heading null', () {
+    test('HDM reports the course with one decimal', () {
+      expect(
+        _body(builder.buildHdm(_referencePosition(), _allEnabled())),
+        'GPHDM,84.4,M',
+      );
+    });
+
+    test('HDT reports the course with one decimal', () {
+      expect(
+        _body(builder.buildHdt(_referencePosition(), _allEnabled())),
+        'GPHDT,84.4,T',
+      );
+    });
+
+    test('normalises a course of 359.99 to 0.0 instead of 360.0', () {
+      final result = builder.buildHdt(
+        _referencePosition().copyWith(heading: 359.99),
+        _allEnabled(),
+      );
+      expect(_body(result), 'GPHDT,0.0,T');
+    });
+
+    test('normalises a negative course into 0..360', () {
+      final result = builder.buildHdt(
+        _referencePosition().copyWith(heading: -10),
+        _allEnabled(),
+      );
+      expect(_body(result), 'GPHDT,350.0,T');
+    });
+
+    test('return empty when heading is unknown', () {
       final pos = _referencePosition().copyWith(heading: null);
       expect(builder.buildHdg(pos, _allEnabled()), '');
-    });
-  });
-
-  // ── HDM ────────────────────────────────────────────────────────────
-  group('buildHdm', () {
-    test('produces GPHDM with heading 2 decimals', () {
-      final pos = _referencePosition();
-      final result = builder.buildHdm(pos, _allEnabled());
-      expect(result, startsWith('\$GPHDM,'));
-      final body = _body(result);
-      expect(body, 'GPHDM,84.40,M');
-    });
-
-    test('returns empty when heading null', () {
-      final pos = _referencePosition().copyWith(heading: null);
       expect(builder.buildHdm(pos, _allEnabled()), '');
-    });
-  });
-
-  // ── HDT ────────────────────────────────────────────────────────────
-  group('buildHdt', () {
-    test('produces GPHDT with heading 2 decimals', () {
-      final pos = _referencePosition();
-      final result = builder.buildHdt(pos, _allEnabled());
-      expect(result, startsWith('\$GPHDT,'));
-      final body = _body(result);
-      expect(body, 'GPHDT,84.40,T');
-    });
-
-    test('returns empty when heading null', () {
-      final pos = _referencePosition().copyWith(heading: null);
       expect(builder.buildHdt(pos, _allEnabled()), '');
     });
   });
 
-  // ── RMC ────────────────────────────────────────────────────────────
   group('buildRmc', () {
-    test('produces correct body for reference position', () {
-      final pos = _referencePosition();
-      final result = builder.buildRmc(pos, _allEnabled());
-      expect(result, startsWith('\$GPRMC,'));
-      final body = _body(result);
-      // speed 5.14444 m/s → 10.00 kn
-      expect(body, 'GPRMC,115922.000,A,4825.95720,N,01700.27000,E,10.00,84.4,150624,003.1,W,A');
+    test('produces the reference body without invented variation', () {
+      final result = builder.buildRmc(_referencePosition(), _allEnabled());
+      expect(
+        _body(result),
+        'GPRMC,115922.000,A,4825.9572,N,01700.2700,E,10.00,84.4,150624,,,A',
+      );
+      _expectValidChecksum(result);
+    });
+
+    test('uses the UTC date, not the local date', () {
+      final utc = DateTime.utc(2024, 6, 15, 23, 30);
+      final result = builder.buildRmc(
+        _referencePosition().copyWith(timestamp: utc.toLocal()),
+        _allEnabled(),
+      );
+      expect(_body(result), contains(',233000.000,'));
+      expect(_body(result), contains(',150624,'));
+    });
+
+    test('omits speed and course when they are unknown', () {
+      final result = builder.buildRmc(
+        _referencePosition().copyWith(speed: null, heading: null),
+        _allEnabled(),
+      );
+      expect(
+        _body(result),
+        'GPRMC,115922.000,A,4825.9572,N,01700.2700,E,,,150624,,,A',
+      );
     });
 
     test('returns empty when no fix', () {
-      final pos = _referencePosition().copyWith(hasFix: false);
-      expect(builder.buildRmc(pos, _allEnabled()), '');
+      expect(
+        builder.buildRmc(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        '',
+      );
     });
   });
 
-  // ── VTG ────────────────────────────────────────────────────────────
   group('buildVtg', () {
-    test('produces correct body for reference position', () {
-      final pos = _referencePosition();
-      final result = builder.buildVtg(pos, _allEnabled());
-      expect(result, startsWith('\$GPVTG,'));
-      final body = _body(result);
-      expect(body, 'GPVTG,84.40,T,,M,10.00,N,18.52,K,A');
+    test('produces the reference body', () {
+      final result = builder.buildVtg(_referencePosition(), _allEnabled());
+      expect(_body(result), 'GPVTG,84.4,T,,M,10.00,N,18.52,K,A');
+      _expectValidChecksum(result);
+    });
+
+    test('omits speed and course when they are unknown', () {
+      final result = builder.buildVtg(
+        _referencePosition().copyWith(speed: null, heading: null),
+        _allEnabled(),
+      );
+      expect(_body(result), 'GPVTG,,T,,M,,N,,K,A');
     });
 
     test('returns empty when no fix', () {
-      final pos = _referencePosition().copyWith(hasFix: false);
-      expect(builder.buildVtg(pos, _allEnabled()), '');
+      expect(
+        builder.buildVtg(_referencePosition().copyWith(hasFix: false), _allEnabled()),
+        '',
+      );
     });
   });
 
-  // ── ZDA ────────────────────────────────────────────────────────────
   group('buildZda', () {
-    test('produces correct body with full year and no ms', () {
-      final pos = _referencePosition();
-      final result = builder.buildZda(pos, _allEnabled());
-      expect(result, startsWith('\$GPZDA,'));
-      final body = _body(result);
-      expect(body, 'GPZDA,115922,15,06,2024,00,00');
+    test('produces the UTC body', () {
+      final result = builder.buildZda(_referencePosition(), _allEnabled());
+      expect(_body(result), 'GPZDA,115922,15,06,2024,00,00');
+      _expectValidChecksum(result);
+    });
+
+    test('keeps the UTC date when the device is in another timezone', () {
+      final utc = DateTime.utc(2024, 6, 15, 23, 30);
+      final result = builder.buildZda(
+        _referencePosition().copyWith(timestamp: utc.toLocal()),
+        _allEnabled(),
+      );
+      expect(_body(result), 'GPZDA,233000,15,06,2024,00,00');
+    });
+
+    test('is produced without a fix, because it only describes time', () {
+      final result = builder.buildZda(
+        _referencePosition().copyWith(hasFix: false),
+        _allEnabled(),
+      );
+      expect(result, isNotEmpty);
     });
   });
 
-  // ── PASHR ──────────────────────────────────────────────────────────
   group('buildPashr', () {
-    test('produces correct body trueNorth=true', () {
-      final pos = _referencePosition();
-      final settings = _allEnabled().copyWith(trueNorth: true);
-      final result = builder.buildPashr(pos, settings);
-      expect(result, startsWith('\$GPPASHR,'));
-      final body = _body(result);
-      expect(body, 'GPPASHR,115922,84.40,T,T,-0.0,-0.0,0.0,3.14159,3.14159,0.0,0');
+    test(r'uses the proprietary $PASHR identifier', () {
+      final result = builder.buildPashr(
+        _referencePosition(),
+        _allEnabled().copyWith(trueNorth: true),
+      );
+      expect(result, startsWith(r'$PASHR,'));
+      expect(result, isNot(contains('GPPASHR')));
+      expect(
+        _body(result),
+        'PASHR,115922.000,84.4,T,-0.0,-0.0,0.0,3.14159,3.14159,0.0,0',
+      );
+      _expectValidChecksum(result);
     });
 
-    test('produces correct body trueNorth=false (magnetic)', () {
-      final pos = _referencePosition();
-      final settings = _allEnabled().copyWith(trueNorth: false);
-      final result = builder.buildPashr(pos, settings);
-      final body = _body(result);
-      expect(body, 'GPPASHR,115922,84.40,,M,-0.0,-0.0,0.0,3.14159,3.14159,0.0,0');
+    test('reports the magnetic marker when trueNorth is off', () {
+      final result = builder.buildPashr(
+        _referencePosition(),
+        _allEnabled().copyWith(trueNorth: false),
+      );
+      expect(_body(result), startsWith('PASHR,115922.000,84.4,M,'));
     });
 
-    test('handles null heading', () {
-      final pos = _referencePosition().copyWith(heading: null);
-      final settings = _allEnabled().copyWith(trueNorth: true);
-      final result = builder.buildPashr(pos, settings);
-      final body = _body(result);
-      expect(body, 'GPPASHR,115922,0.00,T,T,-0.0,-0.0,0.0,3.14159,3.14159,0.0,0');
+    test('is suppressed when heading is unknown', () {
+      final result = builder.buildPashr(
+        _referencePosition().copyWith(heading: null),
+        _allEnabled(),
+      );
+      expect(result, '');
     });
   });
 
-  // ── GPTXT ──────────────────────────────────────────────────────────
   group('buildGptxt', () {
-    test('produces sentence when customGptxt is set', () {
-      final settings = _allEnabled().copyWith(customGptxt: 'Hello');
-      final result = builder.buildGptxt(settings);
-      expect(result, startsWith('\$GPTXT,'));
-      final body = _body(result);
-      expect(body, 'GPTXT,01,01,02,Hello');
+    test('produces the sentence for safe text', () {
+      final result = builder.buildGptxt(_allEnabled().copyWith(customGptxt: 'Hello'));
+      expect(_body(result), 'GPTXT,01,01,02,Hello');
+      _expectValidChecksum(result);
     });
 
-    test('returns empty when customGptxt is null', () {
-      final settings = _allEnabled().copyWith(customGptxt: null);
-      expect(builder.buildGptxt(settings), '');
+    test('sanitises delimiters instead of corrupting the frame', () {
+      final result = builder.buildGptxt(
+        _allEnabled().copyWith(customGptxt: 'a,b*c'),
+      );
+      expect(_body(result), 'GPTXT,01,01,02,a b c');
+      // Exactly four field separators survive in the payload prefix.
+      expect(_body(result).split(',').length, 5);
     });
 
-    test('returns empty when customGptxt is empty', () {
-      final settings = _allEnabled().copyWith(customGptxt: '');
-      expect(builder.buildGptxt(settings), '');
+    test('fits inside the NMEA length limit for maximum input', () {
+      final result = builder.buildGptxt(
+        _allEnabled().copyWith(customGptxt: 'x' * 500),
+      );
+      expect(result.length, lessThanOrEqualTo(nmeaMaxSentenceLength));
+      _expectValidChecksum(result);
+    });
+
+    test('returns empty when there is no usable text', () {
+      expect(builder.buildGptxt(_allEnabled().copyWith(customGptxt: null)), '');
+      expect(builder.buildGptxt(_allEnabled().copyWith(customGptxt: '')), '');
+      expect(builder.buildGptxt(_allEnabled().copyWith(customGptxt: '   ')), '');
     });
   });
 
-  // ── buildAllEnabled ────────────────────────────────────────────────
   group('buildAllEnabled', () {
     test('only builds enabled sentences', () {
-      final pos = _referencePosition();
       final settings = AppSettings.defaults().copyWith(
         ggaEnabled: true,
         rmcEnabled: true,
-        // everything else is false by default
       );
-      final results = builder.buildAllEnabled(pos, settings);
-      expect(results.length, 2);
-      expect(results[0], startsWith('\$GPGGA,'));
-      expect(results[1], startsWith('\$GPRMC,'));
+      final results = builder.buildAllEnabled(_referencePosition(), settings);
+      expect(results, hasLength(2));
+      expect(results[0], startsWith(r'$GPGGA,'));
+      expect(results[1], startsWith(r'$GPRMC,'));
     });
 
-    test('sendInOneTransmission concatenates into single string', () {
-      final pos = _referencePosition();
+    test('every sentence is individually framed and checksum-valid', () {
+      final results =
+          builder.buildAllEnabled(_referencePosition(), _allEnabled());
+      expect(results, hasLength(11));
+      for (final sentence in results) {
+        expect(sentence, startsWith(r'$'));
+        expect(sentence, endsWith('\r\n'));
+        expect(sentence.length, lessThanOrEqualTo(nmeaMaxSentenceLength));
+        _expectValidChecksum(sentence);
+      }
+    });
+
+    test('bundling keeps one CRLF per sentence in a single write', () {
       final settings = AppSettings.defaults().copyWith(
         ggaEnabled: true,
         rmcEnabled: true,
         sendInOneTransmission: true,
       );
-      final results = builder.buildAllEnabled(pos, settings);
-      expect(results.length, 1);
-      // Should contain both sentences joined without separator
-      expect(results[0], contains('GPGGA'));
-      expect(results[0], contains('GPRMC'));
-      // Single \r\n at the end
-      expect(results[0], endsWith('\r\n'));
-      // No \r\n in the middle (each individual sentence's \r\n stripped)
-      final middle = results[0].substring(
-        0,
-        results[0].length - 2,
-      );
-      expect(middle.contains('\r\n'), isFalse);
+      final results = builder.buildAllEnabled(_referencePosition(), settings);
+      expect(results, hasLength(1));
+
+      final bundle = results.single;
+      expect(bundle, endsWith('\r\n'));
+      expect('\r\n'.allMatches(bundle), hasLength(2),
+          reason: 'each logical sentence must keep its own terminator');
+
+      final frames = bundle.split('\r\n')..removeLast();
+      expect(frames, hasLength(2));
+      expect(frames[0], startsWith(r'$GPGGA,'));
+      expect(frames[1], startsWith(r'$GPRMC,'));
+      for (final frame in frames) {
+        _expectValidChecksum(frame);
+      }
     });
 
     test('skips heading sentences when heading is null', () {
-      final pos = _referencePosition().copyWith(heading: null);
       final settings = AppSettings.defaults().copyWith(
         ggaEnabled: true,
         hdgEnabled: true,
         hdmEnabled: true,
         hdtEnabled: true,
-        rmcEnabled: false, // disable RMC so only GGA remains
-      );
-      final results = builder.buildAllEnabled(pos, settings);
-      // Only GGA should appear (heading sentences return empty)
-      expect(results.length, 1);
-      expect(results[0], startsWith('\$GPGGA,'));
-    });
-
-    test('empty list when all disabled', () {
-      final pos = _referencePosition();
-      final settings = AppSettings.defaults().copyWith(
-        ggaEnabled: false,
         rmcEnabled: false,
       );
-      final results = builder.buildAllEnabled(pos, settings);
-      expect(results, isEmpty);
+      final results = builder.buildAllEnabled(
+        _referencePosition().copyWith(heading: null),
+        settings,
+      );
+      expect(results, hasLength(1));
+      expect(results.single, startsWith(r'$GPGGA,'));
     });
 
-    test('no fix skips position-dependent sentences', () {
-      final pos = _referencePosition().copyWith(hasFix: false);
+    test('a position without a fix only produces time/date output', () {
       final settings = AppSettings.defaults().copyWith(
         ggaEnabled: true,
         gllEnabled: true,
+        gsaEnabled: true,
         rmcEnabled: true,
         vtgEnabled: true,
-        gsaEnabled: true, // GSA always builds
+        zdaEnabled: true,
       );
-      final results = builder.buildAllEnabled(pos, settings);
-      // Only GSA should appear (the only non-position-dependent one)
-      expect(results.length, 1);
-      expect(results[0], startsWith('\$GPGSA,'));
-    });
-  });
-
-  // ── getAvailableMessageCount ──────────────────────────────────────
-  group('getAvailableMessageCount', () {
-    test('counts enabled message types', () {
-      final settings = AppSettings.defaults().copyWith(
-        ggaEnabled: true,
-        rmcEnabled: true,
+      final results = builder.buildAllEnabled(
+        _referencePosition().copyWith(hasFix: false),
+        settings,
       );
-      expect(builder.getAvailableMessageCount(settings), 2);
+      expect(results, hasLength(1));
+      expect(results.single, startsWith(r'$GPZDA,'));
     });
 
-    test('defaults have gga + rmc + taipPv = 2 NMEA', () {
-      // ggaEnabled=true, rmcEnabled=true by default
-      // taipPv is not an NMEA message so shouldn't count here
-      final defaults = AppSettings.defaults();
-      expect(builder.getAvailableMessageCount(defaults), 2);
-    });
-
-    test('all enabled = 11 NMEA message types', () {
-      expect(builder.getAvailableMessageCount(_allEnabled()), 11);
-    });
-
-    test('none enabled = 0', () {
+    test('empty list when all toggles are off', () {
       final settings = AppSettings.defaults().copyWith(
         ggaEnabled: false,
         rmcEnabled: false,
       );
-      expect(builder.getAvailableMessageCount(settings), 0);
+      expect(builder.buildAllEnabled(_referencePosition(), settings), isEmpty);
+    });
+  });
+
+  group('getAvailableMessageCount', () {
+    test('counts enabled message types', () {
+      expect(builder.getAvailableMessageCount(AppSettings.defaults()), 2);
+      expect(builder.getAvailableMessageCount(_allEnabled()), 11);
     });
   });
 }

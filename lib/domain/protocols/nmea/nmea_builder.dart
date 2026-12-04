@@ -5,20 +5,26 @@ import 'package:opengps_nmea/domain/models/gps_position.dart';
 
 /// Builds NMEA 0183 sentences from a [GpsPosition] and [AppSettings].
 ///
-/// Some fields that iOS Core Location cannot provide (satellite IDs, HDOP,
-/// geoid separation) are hardcoded to realistic values so downstream
-/// navigation software receives structurally valid NMEA sentences.
+/// Some fields that phone location APIs cannot provide (satellite IDs, HDOP,
+/// geoid separation) are synthesised so that downstream navigation software
+/// receives structurally valid sentences. Those values are isolated in
+/// [buildGga] / [buildGsa] and are documented as simulated; they are never
+/// derived from the observation.
 ///
-/// Ownership of the "send in one transmission" bundling lives entirely here
-/// — [TransmissionCoordinator] must not re-bundle the result.
+/// Fields that are genuinely unknown (speed, course, altitude) are emitted as
+/// empty NMEA fields rather than as `0`, because zero is a meaningful value
+/// for all three.
+///
+/// Ownership of the "send in one transmission" bundling lives entirely here —
+/// [TransmissionCoordinator] must not re-bundle the result.
 class NmeaBuilder {
   const NmeaBuilder();
 
   // ── Position sentences ──────────────────────────────────────────────────
 
-  /// $GPGGA — Global Positioning System Fix Data.
+  /// `$GPGGA` — Global Positioning System Fix Data.
   ///
-  /// Hardcoded: fix quality=1, satellites=8, HDOP=0.9, geoid sep=46.9 M,
+  /// Simulated: fix quality=1, satellites=8, HDOP=0.9, geoid separation=46.9 M,
   /// DGPS age=0, DGPS station=2.
   String buildGga(GpsPosition pos, AppSettings settings) {
     if (!pos.hasFix) return '';
@@ -33,7 +39,7 @@ class NmeaBuilder {
     );
   }
 
-  /// $GPGLL — Geographic Position – Latitude/Longitude.
+  /// `$GPGLL` — Geographic Position – Latitude/Longitude.
   String buildGll(GpsPosition pos, AppSettings settings) {
     if (!pos.hasFix) return '';
     final time = nmeaTimeField(pos.timestamp, withMilliseconds: true);
@@ -42,67 +48,76 @@ class NmeaBuilder {
     return buildNmeaSentence('GP', 'GLL', '$lat,$lon,$time,A,A');
   }
 
-  /// $GPGSA — DOP and Active Satellites.
+  /// `$GPGSA` — DOP and Active Satellites.
   ///
-  /// Entirely hardcoded (iOS cannot provide individual satellite data).
-  /// Does NOT depend on [GpsPosition]; the parameter was removed to make
-  /// the signature honest.
-  String buildGsa(AppSettings settings) {
+  /// Simulated: satellite IDs 03–14 and the PDOP/HDOP/VDOP values are fixed
+  /// constants. The sentence is only emitted for a valid fix, because a
+  /// solution description without a solution is meaningless.
+  String buildGsa(GpsPosition pos, AppSettings settings) {
+    if (!pos.hasFix) return '';
     const sats = '03,04,05,06,07,08,09,10,11,12,13,14';
     return buildNmeaSentence('GP', 'GSA', 'A,3,$sats,1.23,4.56,7.89,1');
   }
 
   // ── Heading sentences ───────────────────────────────────────────────────
 
-  /// $HCHDG — Heading – Magnetic + Deviation + Variation.
+  /// `$HCHDG` — Heading, deviation and variation.
   ///
-  /// Talker is HC (not GP). Returns empty string when heading is null.
+  /// The value is the GNSS course over ground. Deviation and variation are
+  /// unknown on a phone, so their fields stay empty instead of being invented.
   String buildHdg(GpsPosition pos, AppSettings settings) {
     final heading = pos.heading;
     if (heading == null) return '';
-    final headingStr = heading.toStringAsFixed(1);
-    final varDir = heading >= 0 ? 'E' : 'W';
-    return buildNmeaSentence('HC', 'HDG', '$headingStr,,,5.0,$varDir');
+    final headingStr = _formatCourse(heading);
+    return buildNmeaSentence('HC', 'HDG', '$headingStr,,,,');
   }
 
-  /// $GPHDM — Heading – Magnetic.
+  /// `$GPHDM` — Heading, magnetic.
+  ///
+  /// Reports the GNSS course over ground; see the class documentation.
   String buildHdm(GpsPosition pos, AppSettings settings) {
     final heading = pos.heading;
     if (heading == null) return '';
-    return buildNmeaSentence('GP', 'HDM', '${heading.toStringAsFixed(2)},M');
+    return buildNmeaSentence('GP', 'HDM', '${_formatCourse(heading)},M');
   }
 
-  /// $GPHDT — Heading – True.
+  /// `$GPHDT` — Heading, true.
+  ///
+  /// Reports the GNSS course over ground; see the class documentation.
   String buildHdt(GpsPosition pos, AppSettings settings) {
     final heading = pos.heading;
     if (heading == null) return '';
-    return buildNmeaSentence('GP', 'HDT', '${heading.toStringAsFixed(2)},T');
+    return buildNmeaSentence('GP', 'HDT', '${_formatCourse(heading)},T');
   }
 
   // ── Recommended Minimum & Track ─────────────────────────────────────────
 
-  /// $GPRMC — Recommended Minimum Specific GNSS Data.
+  /// `$GPRMC` — Recommended Minimum Specific GNSS Data.
+  ///
+  /// Speed, course and magnetic variation are omitted when unknown.
   String buildRmc(GpsPosition pos, AppSettings settings) {
     if (!pos.hasFix) return '';
     final time = nmeaTimeField(pos.timestamp, withMilliseconds: true);
     final lat = nmeaLatToField(pos.latitude);
     final lon = nmeaLonToField(pos.longitude);
-    final speed = knotsToNmeaSpeed(pos.speed ?? 0.0);
-    final track = pos.heading?.toStringAsFixed(1) ?? '0.0';
+    final speed = pos.speed == null ? '' : knotsToNmeaSpeed(pos.speed!);
+    final track = pos.heading == null ? '' : _formatCourse(pos.heading!);
     final date = nmeaDateField(pos.timestamp);
     return buildNmeaSentence(
       'GP',
       'RMC',
-      '$time,A,$lat,$lon,$speed,$track,$date,003.1,W,A',
+      '$time,A,$lat,$lon,$speed,$track,$date,,,A',
     );
   }
 
-  /// $GPVTG — Track Made Good and Ground Speed.
+  /// `$GPVTG` — Track Made Good and Ground Speed.
   String buildVtg(GpsPosition pos, AppSettings settings) {
     if (!pos.hasFix) return '';
-    final track = pos.heading?.toStringAsFixed(2) ?? '0.00';
-    final speedKnots = knotsToNmeaSpeed(pos.speed ?? 0.0);
-    final speedKm = kmPerHourToNmeaSpeed(pos.speed ?? 0.0);
+    final track = pos.heading == null ? '' : _formatCourse(pos.heading!);
+    final speedKnots =
+        pos.speed == null ? '' : knotsToNmeaSpeed(pos.speed!);
+    final speedKm =
+        pos.speed == null ? '' : kmPerHourToNmeaSpeed(pos.speed!);
     return buildNmeaSentence(
       'GP',
       'VTG',
@@ -112,36 +127,43 @@ class NmeaBuilder {
 
   // ── Time & date ─────────────────────────────────────────────────────────
 
-  /// $GPZDA — Time & Date.
+  /// `$GPZDA` — Time & Date, always in UTC.
   String buildZda(GpsPosition pos, AppSettings settings) {
-    final time = nmeaTimeField(pos.timestamp);
-    final day = pos.timestamp.day.toString().padLeft(2, '0');
-    final month = pos.timestamp.month.toString().padLeft(2, '0');
-    final year = pos.timestamp.year.toString();
+    final utc = pos.timestamp.toUtc();
+    final time = nmeaTimeField(utc);
+    final day = utc.day.toString().padLeft(2, '0');
+    final month = utc.month.toString().padLeft(2, '0');
+    final year = utc.year.toString();
     return buildNmeaSentence('GP', 'ZDA', '$time,$day,$month,$year,00,00');
   }
 
   // ── Proprietary / extended ──────────────────────────────────────────────
 
-  /// $PASHR — Attitude Data (Ashtech-compatible).
+  /// `$PASHR` — Attitude Data (Ashtech-compatible).
+  ///
+  /// Simulated: roll, pitch, heave and the accuracy figures are not measured
+  /// and are reported as zero. The sentence is skipped when there is no
+  /// course, because the heading field would otherwise be invented.
   String buildPashr(GpsPosition pos, AppSettings settings) {
-    final time = nmeaTimeField(pos.timestamp);
-    final heading = pos.heading?.toStringAsFixed(2) ?? '0.00';
-    final trueOrMag = settings.trueNorth ? 'T' : '';
+    if (pos.heading == null) return '';
+    final utc = pos.timestamp.toUtc();
+    final time = nmeaTimeField(utc, withMilliseconds: true);
+    final heading = _formatCourse(pos.heading!);
     final tOrM = settings.trueNorth ? 'T' : 'M';
-    return buildNmeaSentence(
-      'GP',
-      'PASHR',
-      '$time,$heading,$trueOrMag,$tOrM,-0.0,-0.0,0.0,3.14159,3.14159,0.0,0',
-    );
+    // PASHR is proprietary: the identifier is `$PASHR`, not `$GPPASHR`.
+    final body = 'PASHR,$time,$heading,$tOrM,'
+        '-0.0,-0.0,0.0,3.14159,3.14159,0.0,0';
+    return '\$$body*${formatNmeaChecksum(nmeaChecksum(body))}\r\n';
   }
 
-  /// $GPTXT — Text Transmission.
+  /// `$GPTXT` — Text Transmission.
   ///
-  /// Returns empty string when [AppSettings.customGptxt] is null or empty.
+  /// The user-supplied text is sanitised to printable ASCII without field or
+  /// sentence delimiters, and truncated to the length that fits one sentence.
+  /// Returns an empty string when nothing usable remains.
   String buildGptxt(AppSettings settings) {
-    final text = settings.customGptxt;
-    if (text == null || text.isEmpty) return '';
+    final text = sanitizeNmeaText(settings.customGptxt ?? '');
+    if (text.isEmpty) return '';
     return buildNmeaSentence('GP', 'TXT', '01,01,02,$text');
   }
 
@@ -149,68 +171,37 @@ class NmeaBuilder {
 
   /// Builds all enabled NMEA sentences based on [settings] toggles.
   ///
-  /// When [AppSettings.sendInOneTransmission] is true, returns a
-  /// single-element list with all sentences concatenated, terminated by a
-  /// single `\r\n`. Otherwise each sentence is a separate list element.
+  /// Every returned sentence is individually framed: it starts with `$` and
+  /// ends with `*hh\r\n`. When [AppSettings.sendInOneTransmission] is true the
+  /// sentences are concatenated into a single element so the transport can
+  /// write them in one operation, but each keeps its own terminator — a
+  /// receiver must still see a CRLF after every sentence.
   ///
   /// This method is the single owner of the bundling logic — callers must
   /// NOT re-bundle the result.
   List<String> buildAllEnabled(GpsPosition pos, AppSettings settings) {
     final sentences = <String>[];
 
-    if (settings.ggaEnabled) {
-      final s = buildGga(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
+    void add(String sentence) {
+      if (sentence.isNotEmpty) sentences.add(sentence);
     }
-    if (settings.gllEnabled) {
-      final s = buildGll(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.gsaEnabled) {
-      final s = buildGsa(settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.hdgEnabled) {
-      final s = buildHdg(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.hdmEnabled) {
-      final s = buildHdm(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.hdtEnabled) {
-      final s = buildHdt(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.rmcEnabled) {
-      final s = buildRmc(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.vtgEnabled) {
-      final s = buildVtg(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.zdaEnabled) {
-      final s = buildZda(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.pashrEnabled) {
-      final s = buildPashr(pos, settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
-    if (settings.gptxtEnabled) {
-      final s = buildGptxt(settings);
-      if (s.isNotEmpty) sentences.add(s);
-    }
+
+    if (settings.ggaEnabled) add(buildGga(pos, settings));
+    if (settings.gllEnabled) add(buildGll(pos, settings));
+    if (settings.gsaEnabled) add(buildGsa(pos, settings));
+    if (settings.hdgEnabled) add(buildHdg(pos, settings));
+    if (settings.hdmEnabled) add(buildHdm(pos, settings));
+    if (settings.hdtEnabled) add(buildHdt(pos, settings));
+    if (settings.rmcEnabled) add(buildRmc(pos, settings));
+    if (settings.vtgEnabled) add(buildVtg(pos, settings));
+    if (settings.zdaEnabled) add(buildZda(pos, settings));
+    if (settings.pashrEnabled) add(buildPashr(pos, settings));
+    if (settings.gptxtEnabled) add(buildGptxt(settings));
 
     if (sentences.isEmpty) return [];
 
     if (settings.sendInOneTransmission) {
-      // Strip trailing \r\n from each sentence then join, appending a single \r\n.
-      final joined = sentences.map((s) {
-        return s.endsWith('\r\n') ? s.substring(0, s.length - 2) : s;
-      }).join('');
-      return ['$joined\r\n'];
+      return [sentences.join()];
     }
 
     return sentences;
@@ -231,5 +222,14 @@ class NmeaBuilder {
     if (settings.pashrEnabled) count++;
     if (settings.gptxtEnabled) count++;
     return count;
+  }
+
+  /// Formats a course as one decimal place, normalised to `[0, 360)`.
+  String _formatCourse(double course) {
+    var normalised = course % 360;
+    if (normalised < 0) normalised += 360;
+    // `360.0` is not a valid heading; wrap it back to `000.0`.
+    if (normalised >= 359.95) normalised = 0;
+    return normalised.toStringAsFixed(1);
   }
 }

@@ -3,58 +3,102 @@ import 'package:opengps_nmea/core/utils/nmea_formatter.dart';
 
 void main() {
   group('nmeaLatToField', () {
-    test('formats positive latitude as NMEA field', () {
-      // 48.4326 => 4825.95600,N
-      final field = nmeaLatToField(48.4326);
-      expect(field, '4825.95600,N');
+    test('formats a positive latitude with the standard 4 decimals', () {
+      expect(nmeaLatToField(48.43262), '4825.9572,N');
     });
 
-    test('formats negative latitude as NMEA field', () {
-      final field = nmeaLatToField(-33.8688);
-      expect(field, '3352.12800,S');
+    test('formats a negative latitude', () {
+      expect(nmeaLatToField(-33.8688), '3352.1280,S');
+    });
+
+    test('carries rounding into the next degree instead of emitting 60 min',
+        () {
+      // 0.999999999° = 59.99999994′, which must become 1300.0000 rather than
+      // the invalid 1260.0000.
+      expect(nmeaLatToField(12.999999999), '1300.0000,N');
+      expect(nmeaLatToField(48.99999999), '4900.0000,N');
+    });
+
+    test('handles the poles and the equator', () {
+      expect(nmeaLatToField(0), '0000.0000,N');
+      expect(nmeaLatToField(90), '9000.0000,N');
+      expect(nmeaLatToField(-90), '9000.0000,S');
+    });
+
+    test('treats negative zero as the positive hemisphere', () {
+      expect(nmeaLatToField(-0.0), '0000.0000,N');
+    });
+
+    test('rejects non-finite values', () {
+      expect(() => nmeaLatToField(double.nan), throwsArgumentError);
+      expect(() => nmeaLatToField(double.infinity), throwsArgumentError);
+    });
+
+    test('rejects out-of-range values', () {
+      expect(() => nmeaLatToField(90.0001), throwsArgumentError);
     });
   });
 
   group('nmeaLonToField', () {
-    test('formats positive longitude as NMEA field', () {
-      final field = nmeaLonToField(151.2093);
-      expect(field, '15112.55800,E');
+    test('formats a positive longitude with three degree digits', () {
+      expect(nmeaLonToField(17.0045), '01700.2700,E');
+      expect(nmeaLonToField(151.2093), '15112.5580,E');
     });
 
-    test('formats negative longitude as NMEA field', () {
-      final field = nmeaLonToField(-73.9352);
-      expect(field, '07356.11200,W');
+    test('formats a negative longitude', () {
+      expect(nmeaLonToField(-73.9352), '07356.1120,W');
+    });
+
+    test('carries rounding across the anti-meridian', () {
+      expect(nmeaLonToField(179.99999999), '18000.0000,E');
+      expect(nmeaLonToField(-179.99999999), '18000.0000,W');
+    });
+
+    test('rejects out-of-range values', () {
+      expect(() => nmeaLonToField(180.0001), throwsArgumentError);
     });
   });
 
   group('nmeaTimeField', () {
     test('formats UTC time without milliseconds', () {
-      final dt = DateTime.utc(2024, 6, 15, 12, 34, 56);
-      expect(nmeaTimeField(dt), '123456');
+      expect(nmeaTimeField(DateTime.utc(2024, 6, 15, 12, 34, 56)), '123456');
     });
 
     test('formats UTC time with milliseconds', () {
-      final dt = DateTime.utc(2024, 6, 15, 19, 49, 0, 882);
-      expect(nmeaTimeField(dt, withMilliseconds: true), '194900.882');
+      expect(
+        nmeaTimeField(DateTime.utc(2024, 6, 15, 19, 49, 0, 882),
+            withMilliseconds: true),
+        '194900.882',
+      );
+    });
+
+    test('normalises non-UTC input to UTC regardless of the host timezone', () {
+      final utc = DateTime.utc(2024, 6, 15, 23, 30, 5);
+      final local = utc.toLocal();
+      expect(nmeaTimeField(local), nmeaTimeField(utc));
+      expect(nmeaTimeField(local), '233005');
     });
   });
 
   group('nmeaDateField', () {
     test('formats date as ddmmyy', () {
-      final dt = DateTime.utc(2024, 6, 15);
-      expect(nmeaDateField(dt), '150624');
+      expect(nmeaDateField(DateTime.utc(2024, 6, 15)), '150624');
+    });
+
+    test('keeps the UTC date across a local day rollover', () {
+      final utc = DateTime.utc(2024, 6, 15, 23, 30);
+      // In +07:00 this instant is already 16 June locally.
+      expect(nmeaDateField(utc.toLocal()), '150624');
     });
   });
 
   group('speed conversion', () {
     test('knotsToNmeaSpeed converts m/s to knots string', () {
-      final result = knotsToNmeaSpeed(5.14444);
-      expect(result, '10.00');
+      expect(knotsToNmeaSpeed(5.14444), '10.00');
     });
 
     test('kmPerHourToNmeaSpeed converts m/s to km/h string', () {
-      final result = kmPerHourToNmeaSpeed(10.0);
-      expect(result, '36.00');
+      expect(kmPerHourToNmeaSpeed(10.0), '36.00');
     });
   });
 }

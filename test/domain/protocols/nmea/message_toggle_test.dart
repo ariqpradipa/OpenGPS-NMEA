@@ -207,7 +207,7 @@ void main() {
       expect(results.length, 2);
     });
 
-    test('no fix disables position-dependent sentences but not GSA', () {
+    test('no fix suppresses every sentence except time/date', () {
       final settings = AppSettings.defaults().copyWith(
         ggaEnabled: true,
         gllEnabled: true,
@@ -216,9 +216,9 @@ void main() {
         vtgEnabled: true,
       );
       final results = builder.buildAllEnabled(_noFixPos(), settings);
-      // Only GSA survives (doesn't need position)
-      expect(results.length, 1);
-      expect(results.first, startsWith('\$GPGSA,'));
+      // GSA describes a solution, so it is suppressed along with the
+      // position-dependent sentences.
+      expect(results, isEmpty);
     });
 
     test('all 11 NMEA toggles enabled with fix yields 11 messages', () {
@@ -269,16 +269,15 @@ void main() {
       expect(results.first, startsWith('\$GPZDA,'));
     });
 
-    test('PASHR produces message even without fix (heading defaults to 0)', () {
+    test('PASHR is suppressed when the heading is unknown', () {
       final settings = AppSettings.defaults().copyWith(
         pashrEnabled: true,
         ggaEnabled: false,
         rmcEnabled: false,
       );
-      // PASHR with null heading uses '0.00' — always non-empty
+      // PASHR would have to invent a heading, so it is suppressed.
       final results = builder.buildAllEnabled(_noHeadingPos(), settings);
-      expect(results.length, 1);
-      expect(results.first, startsWith('\$GPPASHR,'));
+      expect(results, isEmpty);
     });
   });
 

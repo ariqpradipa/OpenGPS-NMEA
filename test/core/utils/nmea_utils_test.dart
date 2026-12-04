@@ -3,20 +3,26 @@ import 'package:opengps_nmea/core/utils/nmea_utils.dart';
 
 void main() {
   group('nmeaChecksum', () {
-    test('calculates XOR checksum correctly for known sentence', () {
-      final body = 'GPGGA,115922,4825.95722,N,01700.27029,E,1,8,0.9,159.4,M,46.9,M,0,2';
-      final checksum = nmeaChecksum(body);
-      expect(checksum, 0x77);
+    test('matches the canonical gpsd GGA example', () {
+      const body =
+          'GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,';
+      expect(formatNmeaChecksum(nmeaChecksum(body)), '47');
     });
 
-    test('calculates checksum for simple string', () {
-      final checksum = nmeaChecksum('GPRMC,123519');
-      final expected = 'GPRMC,123519'.codeUnits.fold(0, (a, b) => a ^ b);
-      expect(checksum, expected);
+    test('matches the canonical gpsd RMC example', () {
+      const body =
+          'GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W';
+      expect(formatNmeaChecksum(nmeaChecksum(body)), '6A');
     });
 
     test('empty string returns 0', () {
       expect(nmeaChecksum(''), 0);
+    });
+
+    test('hashes the transmitted UTF-8 bytes, not UTF-16 code units', () {
+      // 'é' is one UTF-16 code unit (0xE9) but two UTF-8 bytes (0xC3 0xA9).
+      expect(nmeaChecksum('é'), 0xC3 ^ 0xA9);
+      expect(nmeaChecksum('é'), isNot(0xE9));
     });
   });
 
@@ -29,24 +35,63 @@ void main() {
       expect(formatNmeaChecksum(0xFF), 'FF');
     });
 
-    test('lowercase digits become uppercase', () {
-      expect(formatNmeaChecksum(0x7f), '7F');
+    test('masks values that would otherwise produce three digits', () {
+      expect(formatNmeaChecksum(0x1FF), 'FF');
     });
   });
 
   group('buildNmeaSentence', () {
-    test('builds valid NMEA sentence with correct format', () {
+    test('builds the canonical gpsd sentence byte for byte', () {
       final sentence = buildNmeaSentence(
-        'GP', 'RMC', '123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W',
+        'GP',
+        'GGA',
+        '123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,',
       );
-      expect(sentence, startsWith('\$'));
-      expect(sentence, contains('*'));
-      expect(sentence, endsWith('\r\n'));
+      expect(
+        sentence,
+        '\$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n',
+      );
     });
 
-    test('checksum matches XOR validation', () {
-      final sentence = buildNmeaSentence('GP', 'GGA', '115922,4825.95722,N,01700.27029,E,1,8,0.9,159.4,M,46.9,M,0,2');
-      expect(sentence, '\$GPGGA,115922,4825.95722,N,01700.27029,E,1,8,0.9,159.4,M,46.9,M,0,2*77\r\n');
+    test('rejects non-ASCII payloads', () {
+      expect(
+        () => buildNmeaSentence('GP', 'TXT', 'café'),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects sentences longer than the 82 character limit', () {
+      expect(
+        () => buildNmeaSentence('GP', 'TXT', 'x' * 80),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('sanitizeNmeaText', () {
+    test('keeps ordinary text unchanged', () {
+      expect(sanitizeNmeaText('OpenGPS-NMEA'), 'OpenGPS-NMEA');
+    });
+
+    test('removes field and sentence delimiters', () {
+      expect(sanitizeNmeaText(r'a,b*c$d!e\f^g'), 'a b c d e f g');
+    });
+
+    test('replaces non-ASCII characters so the frame stays valid', () {
+      expect(sanitizeNmeaText('München'), 'M?nchen');
+    });
+
+    test('truncates to the maximum GPTXT payload', () {
+      final sanitized = sanitizeNmeaText('a' * 200);
+      expect(sanitized.length, nmeaMaxGptxtTextLength);
+      expect(
+        nmeaMaxGptxtTextLength,
+        lessThanOrEqualTo(nmeaMaxSentenceLength),
+      );
+    });
+
+    test('trims surrounding whitespace', () {
+      expect(sanitizeNmeaText('  hello  '), 'hello');
     });
   });
 }
