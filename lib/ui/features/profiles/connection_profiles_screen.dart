@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
@@ -12,6 +13,16 @@ class ConnectionProfilesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profiles = ref.watch(connectionProfilesProvider);
+
+    ref.listen(settingsPersistenceErrorProvider, (_, message) {
+      if (message == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -289,24 +300,61 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
     super.dispose();
   }
 
+  int _safePort(TextEditingController ctrl, int fallback) {
+    final parsed = int.tryParse(ctrl.text.trim());
+    if (parsed != null && parsed >= 1 && parsed <= 65535) return parsed;
+    return fallback;
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
 
-    final id =
-        widget.existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
+    final existing = widget.existing;
+    final isSocket = _methodIndex == ConnectionMethodPreset.socket;
+    final isWebSocket = _methodIndex == ConnectionMethodPreset.webSocket;
+    final isMulticast = _methodIndex == ConnectionMethodPreset.udpMulticast;
+    final isTaip = _methodIndex == ConnectionMethodPreset.taipUdp;
+
+    final fallbackIp =
+        existing?.targetIpAddress ?? DefaultSettings.defaultTargetIpAddress;
+    final fallbackPort = existing?.targetPort ?? DefaultSettings.defaultPort;
+    final fallbackSocketPort =
+        existing?.socketPort ?? DefaultSettings.defaultPort;
+    final fallbackMulticast =
+        existing?.multicastGroupAddress ??
+        DefaultSettings.defaultMulticastAddress;
+    final fallbackWsPort =
+        existing?.websocketPort ?? DefaultSettings.defaultWebsocketPort;
+    final fallbackTaipId =
+        existing?.taipDeviceId ?? DefaultSettings.defaultTaipDeviceId;
+
+    final ipText = _ipCtrl.text.trim();
+    final wsUrlText = _websocketUrlCtrl.text.trim();
+
+    final id = existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
     final profile = ConnectionProfile(
       id: id,
       name: _nameCtrl.text.trim(),
       connectionMethodIndex: _methodIndex,
-      targetIpAddress: _ipCtrl.text.trim(),
-      targetPort: int.parse(_portCtrl.text.trim()),
-      multicastGroupAddress: _multicastCtrl.text.trim(),
-      socketPort: int.parse(_socketPortCtrl.text.trim()),
-      websocketPort: int.parse(_websocketPortCtrl.text.trim()),
-      websocketUrl: _websocketUrlCtrl.text.trim().isEmpty
-          ? null
-          : _websocketUrlCtrl.text.trim(),
-      taipDeviceId: _taipIdCtrl.text.trim(),
+      targetIpAddress: (!isSocket && !isMulticast && ipText.isNotEmpty)
+          ? ipText
+          : fallbackIp,
+      targetPort: (!isSocket && !isWebSocket)
+          ? _safePort(_portCtrl, fallbackPort)
+          : fallbackPort,
+      multicastGroupAddress: isMulticast
+          ? _multicastCtrl.text.trim()
+          : fallbackMulticast,
+      socketPort: isSocket
+          ? _safePort(_socketPortCtrl, fallbackSocketPort)
+          : fallbackSocketPort,
+      websocketPort: isWebSocket
+          ? _safePort(_websocketPortCtrl, fallbackWsPort)
+          : fallbackWsPort,
+      websocketUrl: isWebSocket
+          ? (wsUrlText.isEmpty ? null : wsUrlText)
+          : existing?.websocketUrl,
+      taipDeviceId: isTaip ? _taipIdCtrl.text.trim() : fallbackTaipId,
     );
     widget.onSave(profile);
     Navigator.pop(context);
@@ -317,6 +365,7 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
     final isSocket = _methodIndex == ConnectionMethodPreset.socket;
     final isWebSocket = _methodIndex == ConnectionMethodPreset.webSocket;
     final isMulticast = _methodIndex == ConnectionMethodPreset.udpMulticast;
+    final isBroadcast = _methodIndex == ConnectionMethodPreset.udpBroadcast;
 
     return AlertDialog(
       title: Text(widget.existing == null ? 'New Profile' : 'Edit Profile'),
@@ -378,7 +427,8 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                     labelText: 'Listening Port',
                   ),
                   keyboardType: TextInputType.number,
-                  validator: (v) => validatePort(v),
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: validatePort,
                 ),
               if (isMulticast)
                 TextFormField(
@@ -407,7 +457,16 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                           ? 'Fallback Host'
                           : 'Target IP Address',
                     ),
-                    validator: validateIpAddress,
+                    validator: isBroadcast
+                        ? validateIpv4Address
+                        : isWebSocket
+                        ? (v) => validateHostOrIp(
+                            v,
+                            allowEmpty: _websocketUrlCtrl.text
+                                .trim()
+                                .isNotEmpty,
+                          )
+                        : validateIpAddress,
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -417,7 +476,8 @@ class _ProfileEditDialogState extends State<_ProfileEditDialog> {
                     labelText: isWebSocket ? 'WebSocket Port' : 'Target Port',
                   ),
                   keyboardType: TextInputType.number,
-                  validator: (v) => validatePort(v),
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: validatePort,
                 ),
               ],
               if (_methodIndex == ConnectionMethodPreset.taipUdp) ...[

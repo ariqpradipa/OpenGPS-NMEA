@@ -11,6 +11,7 @@ import '../../../core/errors/app_errors.dart';
 import '../../../core/utils/coordinate_formatter.dart';
 import '../../../data/providers/location_provider.dart';
 import '../../../data/providers/transmission_provider.dart';
+import '../../../domain/models/app_settings.dart';
 import '../../../domain/models/gps_position.dart';
 import '../../../domain/models/network_info.dart';
 import '../../../domain/transmission/abstract_transmitter.dart';
@@ -24,6 +25,8 @@ class MainScreen extends ConsumerStatefulWidget {
 
 class _MainScreenState extends ConsumerState<MainScreen>
     with WidgetsBindingObserver {
+  bool _isForeground = true;
+
   @override
   void initState() {
     super.initState();
@@ -38,9 +41,26 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (_isForeground && mounted) {
+        setState(() => _isForeground = false);
+      }
+      return;
+    }
+
     if (state == AppLifecycleState.resumed) {
+      if (!_isForeground && mounted) {
+        setState(() => _isForeground = true);
+      }
+
       // Verify transmitter is still healthy after returning from background.
-      ref.read(transmissionCoordinatorProvider.notifier).verifyHealth();
+      unawaited(
+        ref.read(transmissionCoordinatorProvider.notifier).verifyHealth(),
+      );
+
+      // Refresh local network IP in case Wi-Fi or hotspot changed.
+      ref.invalidate(networkInfoProvider);
 
       // A denied permission is only fixable in the system settings, so re-run
       // the location pipeline when we come back from there.
@@ -52,18 +72,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   @override
   Widget build(BuildContext context) {
-    final connectionMethodIndex = ref.watch(
-      appSettingsProvider.select((s) => s.connectionMethodIndex),
-    );
-    final socketPort = ref.watch(
-      appSettingsProvider.select((s) => s.socketPort),
-    );
+    final settings = ref.watch(appSettingsProvider);
     final networkInfo = ref.watch(networkInfoProvider);
     final txState = ref.watch(transmissionCoordinatorProvider);
     final settingsState = ref.watch(settingsLoadStateProvider);
     final settingsError = ref.watch(settingsLoadErrorProvider);
-    final passwordHash = ref.watch(
-      appSettingsProvider.select((s) => s.passwordHash),
+    final recoveredFromCorruption = ref.watch(
+      settingsRecoveredFromCorruptionProvider,
     );
 
     // Show transmission errors as a snackbar.
@@ -94,18 +109,16 @@ class _MainScreenState extends ConsumerState<MainScreen>
           IconButton(
             icon: const Icon(Icons.terminal_outlined),
             tooltip: 'Sentence log',
-            onPressed: () => context.push('/log'),
+            onPressed: () => context.go('/log'),
           ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Settings',
-            onPressed: () {
-              if (passwordHash != null && passwordHash.isNotEmpty) {
-                context.push('/lock');
-              } else {
-                context.push('/settings');
-              }
-            },
+            // Block opening Settings while persisted settings (and any lock
+            // password hash) are still loading. Router redirect enforces lock.
+            onPressed: settingsState == SettingsLoadState.loading
+                ? null
+                : () => context.go('/settings'),
           ),
         ],
       ),
@@ -123,16 +136,15 @@ class _MainScreenState extends ConsumerState<MainScreen>
               debugMessage: kDebugMode ? '$settingsError' : null,
             )
           else ...[
+            if (recoveredFromCorruption) ...[
+              const _CorruptSettingsNoticeCard(),
+              const SizedBox(height: 16),
+            ],
             _buildToggleCard(txState.isActive, txState),
             const SizedBox(height: 16),
-            const _PositionCardWidget(),
+            _PositionCardWidget(isForeground: _isForeground),
             const SizedBox(height: 16),
-            _buildStatusCard(
-              txState,
-              networkInfo,
-              connectionMethodIndex,
-              socketPort,
-            ),
+            _buildStatusCard(txState, networkInfo, settings),
           ],
         ],
       ),
@@ -205,8 +217,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   Widget _buildStatusCard(
     TransmissionState txState,
     AsyncValue<NetworkInfo> networkInfo,
-    int connectionMethodIndex,
-    int socketPort,
+    AppSettings settings,
   ) {
     final lastTx = txState.lastTxTime;
     final lastTxStr = lastTx == null
@@ -221,9 +232,20 @@ class _MainScreenState extends ConsumerState<MainScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Status',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            Row(
+              children: [
+                const Text(
+                  'Status',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.refresh, size: 18),
+                  tooltip: 'Refresh network info',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => ref.invalidate(networkInfoProvider),
+                ),
+              ],
             ),
             const Divider(),
             _StatusRowWidget(
@@ -245,19 +267,43 @@ class _MainScreenState extends ConsumerState<MainScreen>
             const Divider(),
             networkInfo.when(
               data: (info) {
+                final hasAnyAddress =
+                    info.wifiIp != null ||
+                    info.cellularIp != null ||
+                    info.hotspotIp != null;
                 return Column(
                   children: [
                     if (info.wifiIp != null)
-                      _StatusRowWidget(label: 'WiFi IP', value: info.wifiIp!),
+                      _StatusRowWidget(
+                        label: settings.networkIndex == NetworkPreset.wifi
+                            ? 'Wi-Fi IP (preferred)'
+                            : 'Wi-Fi IP',
+                        value: info.wifiIp!,
+                      ),
                     if (info.cellularIp != null)
                       _StatusRowWidget(
-                        label: 'Cellular IP',
+                        label: settings.networkIndex == NetworkPreset.cellular
+                            ? 'Cellular IP (preferred)'
+                            : 'Cellular IP',
                         value: info.cellularIp!,
+                      )
+                    else if (settings.networkIndex == NetworkPreset.cellular)
+                      const _StatusRowWidget(
+                        label: 'Cellular IP',
+                        value: 'Not exposed by OS',
                       ),
                     if (info.hotspotIp != null)
                       _StatusRowWidget(
-                        label: 'Hotspot IP',
+                        label: settings.networkIndex == NetworkPreset.hotspot
+                            ? 'Hotspot IP (preferred)'
+                            : 'Hotspot IP',
                         value: info.hotspotIp!,
+                      ),
+                    if (!hasAnyAddress &&
+                        settings.networkIndex != NetworkPreset.cellular)
+                      const _StatusRowWidget(
+                        label: 'Network',
+                        value: 'No Wi-Fi address',
                       ),
                   ],
                 );
@@ -277,8 +323,70 @@ class _MainScreenState extends ConsumerState<MainScreen>
                 ),
               ),
             ),
-            if (connectionMethodIndex == ConnectionMethodPreset.socket)
-              _StatusRowWidget(label: 'Port', value: socketPort.toString()),
+            ..._buildEndpointRows(settings),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildEndpointRows(AppSettings settings) {
+    switch (settings.connectionMethodIndex) {
+      case ConnectionMethodPreset.socket:
+        return [
+          _StatusRowWidget(
+            label: 'Port',
+            value: settings.socketPort.toString(),
+          ),
+        ];
+      case ConnectionMethodPreset.udpMulticast:
+        return [
+          _StatusRowWidget(
+            label: 'Multicast',
+            value: '${settings.multicastGroupAddress}:${settings.targetPort}',
+          ),
+        ];
+      case ConnectionMethodPreset.webSocket:
+        final url = settings.websocketUrl;
+        return [
+          _StatusRowWidget(
+            label: 'WebSocket',
+            value: (url != null && url.isNotEmpty)
+                ? url
+                : '${settings.targetIpAddress}:${settings.websocketPort}',
+          ),
+        ];
+      default:
+        return [
+          _StatusRowWidget(
+            label: 'Target',
+            value: '${settings.targetIpAddress}:${settings.targetPort}',
+          ),
+        ];
+    }
+  }
+}
+
+class _CorruptSettingsNoticeCard extends StatelessWidget {
+  const _CorruptSettingsNoticeCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, color: colorScheme.error),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Stored settings were unreadable and have been reset to '
+                'defaults. Review your connection and security settings.',
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
           ],
         ),
       ),
@@ -342,7 +450,9 @@ class _SettingsLoadErrorCard extends StatelessWidget {
 // ── Position card ─────────────────────────────────────────────────────────────
 
 class _PositionCardWidget extends ConsumerStatefulWidget {
-  const _PositionCardWidget();
+  final bool isForeground;
+
+  const _PositionCardWidget({required this.isForeground});
 
   @override
   ConsumerState<_PositionCardWidget> createState() =>
@@ -355,11 +465,30 @@ class _PositionCardWidgetState extends ConsumerState<_PositionCardWidget> {
   @override
   void initState() {
     super.initState();
-    // The stream is event driven; without a ticker the age of the last fix
-    // would freeze on screen if the platform stops delivering updates.
-    _ageTicker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(_PositionCardWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isForeground != widget.isForeground) {
+      _syncTicker();
+    }
+  }
+
+  void _syncTicker() {
+    if (widget.isForeground) {
+      _ageTicker ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        // Only rebuild when there is an observation whose age can advance.
+        if (ref.read(lastKnownPositionProvider) != null) {
+          setState(() {});
+        }
+      });
+    } else {
+      _ageTicker?.cancel();
+      _ageTicker = null;
+    }
   }
 
   @override
@@ -403,6 +532,30 @@ class _PositionCardWidgetState extends ConsumerState<_PositionCardWidget> {
               ],
             ),
             const Divider(),
+            if (errorText != null && hasPosition)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: Colors.orange,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        errorText,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.orange,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             AnimatedSwitcher(
               duration: Durations.short4,
               child: errorText != null && !hasPosition
@@ -457,6 +610,10 @@ class _PositionCardWidgetState extends ConsumerState<_PositionCardWidget> {
 String? _describeLocationError(Object? error) {
   if (error == null) return null;
   if (error is LocationPermissionDeniedError) {
+    if (error.isPermanent) {
+      return 'Location permission permanently denied. Enable access in '
+          'system Settings → OpenGPS-NMEA → Location.';
+    }
     return 'Location permission denied. Grant access in Settings → '
         'OpenGPS-NMEA → Location.';
   }
@@ -656,16 +813,40 @@ class _StatusRowWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(color: Colors.grey)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: const TextStyle(color: Colors.grey)),
+              if (hint != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.info_outline,
+                  size: 14,
+                  color: Theme.of(context).colorScheme.onSurface.withAlpha(110),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
+          ),
         ],
       ),
     );
+
+    if (hint == null) return row;
+    return Tooltip(message: hint!, child: row);
   }
 }
 

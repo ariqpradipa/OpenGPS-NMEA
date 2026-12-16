@@ -12,12 +12,10 @@ void main() {
   // Catch Flutter framework errors (widget build, layout, etc.)
   FlutterError.onError = (FlutterErrorDetails details) {
     if (kReleaseMode) {
-      // In production: send to crash reporting service.
-      // FlutterError.presentError hides the red screen in release builds.
+      // Log once in release mode; Flutter's default release ErrorWidget
+      // renders a neutral placeholder instead of the debug red screen.
       FlutterError.presentError(details);
-      debugPrint('[CRASH] Flutter error: ${details.exceptionAsString()}');
     } else {
-      // In debug: default behavior shows the red error screen.
       FlutterError.dumpErrorToConsole(details);
     }
   };

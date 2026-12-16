@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/utils/password_hasher.dart';
 import '../../../data/providers/location_provider.dart';
 import '../../../data/providers/session_provider.dart';
+import '../../app.dart';
 
 class LockScreen extends ConsumerStatefulWidget {
   const LockScreen({super.key});
@@ -17,6 +18,7 @@ class LockScreen extends ConsumerStatefulWidget {
 class _LockScreenState extends ConsumerState<LockScreen> {
   final _controller = TextEditingController();
   bool _obscure = true;
+  bool _isVerifying = false;
   String? _errorText;
 
   @override
@@ -25,41 +27,74 @@ class _LockScreenState extends ConsumerState<LockScreen> {
     super.dispose();
   }
 
+  String _safeDestination(BuildContext context) {
+    final raw = GoRouterState.of(context).uri.queryParameters['from'];
+    if (raw != null && protectedRoutes.contains(raw)) {
+      return raw;
+    }
+    return '/settings';
+  }
+
+  void _cancel() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/');
+    }
+  }
+
   Future<void> _submit() async {
+    if (_isVerifying) return;
+
     final input = _controller.text;
     if (input.isEmpty) {
       setState(() => _errorText = 'Enter the password');
       return;
     }
 
-    final destination =
-        GoRouterState.of(context).uri.queryParameters['from'] ?? '/settings';
+    final destination = _safeDestination(context);
     final storedHash = ref.read(appSettingsProvider).passwordHash;
-    if (storedHash == null) {
+    if (storedHash == null || storedHash.isEmpty) {
       ref.read(sessionUnlockedProvider.notifier).unlock();
       context.go(destination);
       return;
     }
 
-    if (verifyPassword(input, storedHash)) {
-      HapticFeedback.lightImpact();
-      if (needsRehash(storedHash)) {
-        // Upgrade a legacy or lower-cost hash now that the password is known.
-        await ref
-            .read(appSettingsProvider.notifier)
-            .updateSingle(
-              (settings) =>
-                  settings.copyWith(passwordHash: hashPassword(input)),
-            );
+    setState(() {
+      _isVerifying = true;
+      _errorText = null;
+    });
+
+    try {
+      final verified = await verifyPasswordAsync(input, storedHash);
+      if (!mounted) return;
+
+      if (verified) {
+        HapticFeedback.lightImpact();
+        if (needsRehash(storedHash)) {
+          // Upgrade a legacy or lower-cost hash now that the password is known.
+          final upgraded = await hashPasswordAsync(input);
+          if (!mounted) return;
+          await ref
+              .read(appSettingsProvider.notifier)
+              .updateSingle(
+                (settings) => settings.copyWith(passwordHash: upgraded),
+              );
+        }
+        if (!mounted) return;
+        ref.read(sessionUnlockedProvider.notifier).unlock();
+        context.go(destination);
+      } else {
+        HapticFeedback.heavyImpact();
+        setState(() {
+          _errorText = 'Incorrect password';
+          _controller.clear();
+        });
       }
-      ref.read(sessionUnlockedProvider.notifier).unlock();
-      if (mounted) context.go(destination);
-    } else {
-      HapticFeedback.heavyImpact();
-      setState(() {
-        _errorText = 'Incorrect password';
-        _controller.clear();
-      });
+    } finally {
+      if (mounted) {
+        setState(() => _isVerifying = false);
+      }
     }
   }
 
@@ -89,6 +124,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                 TextField(
                   controller: _controller,
                   obscureText: _obscure,
+                  enabled: !_isVerifying,
                   autofocus: true,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _submit(),
@@ -108,12 +144,18 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: _submit,
-                    child: const Text('Unlock'),
+                    onPressed: _isVerifying ? null : _submit,
+                    child: _isVerifying
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Unlock'),
                   ),
                 ),
                 TextButton(
-                  onPressed: () => context.pop(),
+                  onPressed: _isVerifying ? null : _cancel,
                   child: const Text('Cancel'),
                 ),
               ],

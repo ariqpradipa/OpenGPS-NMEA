@@ -13,11 +13,16 @@ import 'features/settings/settings_screen.dart';
 
 /// Routes that must not be reachable while the settings password is set and
 /// the session has not been unlocked.
-const Set<String> protectedRoutes = {'/settings', '/profiles'};
+const Set<String> protectedRoutes = {
+  '/settings',
+  '/profiles',
+  '/settings/profiles',
+};
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _RouterRefreshNotifier();
   ref.listen(sessionUnlockedProvider, (_, _) => refresh.refresh());
+  ref.listen(settingsLoadStateProvider, (_, _) => refresh.refresh());
   ref.listen(
     appSettingsProvider.select((settings) => settings.passwordHash),
     (_, _) => refresh.refresh(),
@@ -28,42 +33,64 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/',
     refreshListenable: refresh,
     redirect: (context, state) {
+      final path = state.uri.path;
+      final isProtected = protectedRoutes.contains(path);
+
+      // Block entry to protected routes until persisted settings (including
+      // any stored password hash) finish loading.
+      if (isProtected &&
+          ref.read(settingsLoadStateProvider) == SettingsLoadState.loading) {
+        return '/';
+      }
+
       final passwordHash = ref.read(appSettingsProvider).passwordHash;
       final isLocked = passwordHash != null && passwordHash.isNotEmpty;
-      if (!isLocked || ref.read(sessionUnlockedProvider)) return null;
+      final isUnlocked = ref.read(sessionUnlockedProvider);
 
-      final path = state.uri.path;
-      if (!protectedRoutes.contains(path)) return null;
+      if (isProtected && isLocked && !isUnlocked) {
+        return Uri(path: '/lock', queryParameters: {'from': path}).toString();
+      }
 
-      return Uri(path: '/lock', queryParameters: {'from': path}).toString();
+      return null;
     },
     routes: [
       GoRoute(
         path: '/',
         pageBuilder: (context, state) =>
             _fadePage(key: state.pageKey, child: const MainScreen()),
-      ),
-      GoRoute(
-        path: '/settings',
-        pageBuilder: (context, state) =>
-            _fadePage(key: state.pageKey, child: const SettingsScreen()),
-      ),
-      GoRoute(
-        path: '/log',
-        pageBuilder: (context, state) =>
-            _fadePage(key: state.pageKey, child: const SentenceLogScreen()),
-      ),
-      GoRoute(
-        path: '/profiles',
-        pageBuilder: (context, state) => _fadePage(
-          key: state.pageKey,
-          child: const ConnectionProfilesScreen(),
-        ),
-      ),
-      GoRoute(
-        path: '/lock',
-        pageBuilder: (context, state) =>
-            _fadePage(key: state.pageKey, child: const LockScreen()),
+        routes: [
+          GoRoute(
+            path: 'settings',
+            pageBuilder: (context, state) =>
+                _fadePage(key: state.pageKey, child: const SettingsScreen()),
+            routes: [
+              GoRoute(
+                path: 'profiles',
+                pageBuilder: (context, state) => _fadePage(
+                  key: state.pageKey,
+                  child: const ConnectionProfilesScreen(),
+                ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: 'profiles',
+            pageBuilder: (context, state) => _fadePage(
+              key: state.pageKey,
+              child: const ConnectionProfilesScreen(),
+            ),
+          ),
+          GoRoute(
+            path: 'log',
+            pageBuilder: (context, state) =>
+                _fadePage(key: state.pageKey, child: const SentenceLogScreen()),
+          ),
+          GoRoute(
+            path: 'lock',
+            pageBuilder: (context, state) =>
+                _fadePage(key: state.pageKey, child: const LockScreen()),
+          ),
+        ],
       ),
     ],
   );

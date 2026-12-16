@@ -64,9 +64,13 @@ class SentenceLogScreen extends ConsumerWidget {
     );
   }
 
-  void _copyAll(BuildContext context, List<SentenceLogEntry> log) {
+  Future<void> _copyAll(
+    BuildContext context,
+    List<SentenceLogEntry> log,
+  ) async {
     final text = log.map((e) => e.sentence).join('\n');
-    Clipboard.setData(ClipboardData(text: text));
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
@@ -113,8 +117,9 @@ class _SentenceRow extends StatelessWidget {
     final isTaip = entry.sentence.startsWith('>');
 
     return GestureDetector(
-      onLongPress: () {
-        Clipboard.setData(ClipboardData(text: entry.sentence));
+      onLongPress: () async {
+        await Clipboard.setData(ClipboardData(text: entry.sentence));
+        if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Sentence copied'),

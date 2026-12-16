@@ -213,5 +213,55 @@ void main() {
       expect(find.text('Boat'), findsOneWidget);
       expect(find.textContaining('10110'), findsOneWidget);
     });
+
+    testWidgets(
+      'does not crash when switching methods after clearing a hidden port',
+      (tester) async {
+        final notifier = _FakeProfilesNotifier(const []);
+        await tester.pumpWidget(_wrap(notifier));
+
+        await tester.tap(find.byTooltip('New profile'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextFormField).at(0), 'Switched');
+        await tester.enterText(find.byType(TextFormField).at(1), '');
+
+        // Switch from Socket to TCP Client, hiding the empty Listening Port.
+        await tester.tap(find.text('Socket (TCP Server)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('TCP Client').last);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(notifier.saved, hasLength(1));
+        expect(notifier.saved.single.socketPort, DefaultSettings.defaultPort);
+      },
+    );
+
+    testWidgets('rejects IPv6 address for UDP Broadcast profile', (
+      tester,
+    ) async {
+      final notifier = _FakeProfilesNotifier(const []);
+      await tester.pumpWidget(_wrap(notifier));
+
+      await tester.tap(find.byTooltip('New profile'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Socket (TCP Server)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('UDP Broadcast').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'BadBcast');
+      await tester.enterText(find.byType(TextFormField).at(1), '::1');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(notifier.saved, isEmpty);
+      expect(find.textContaining('IPv4'), findsOneWidget);
+    });
   });
 }

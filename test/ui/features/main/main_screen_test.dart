@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:opengps_nmea/core/constants/app_constants.dart';
 import 'package:opengps_nmea/core/errors/app_errors.dart';
 import 'package:opengps_nmea/data/providers/location_provider.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
@@ -19,22 +20,28 @@ Widget _wrap(
   List<Override> overrides = const [],
   Stream<GpsPosition> locationStream = const Stream<GpsPosition>.empty(),
   SettingsLoadState loadState = SettingsLoadState.ready,
+  bool recoveredFromCorruption = false,
 }) {
   final router = GoRouter(
     initialLocation: '/',
     routes: [
-      GoRoute(path: '/', builder: (_, _) => child),
       GoRoute(
-        path: '/settings',
-        builder: (_, _) => const Scaffold(body: Text('Settings')),
-      ),
-      GoRoute(
-        path: '/log',
-        builder: (_, _) => const Scaffold(body: Text('Log')),
-      ),
-      GoRoute(
-        path: '/lock',
-        builder: (_, _) => const Scaffold(body: Text('Lock')),
+        path: '/',
+        builder: (_, _) => child,
+        routes: [
+          GoRoute(
+            path: 'settings',
+            builder: (_, _) => const Scaffold(body: Text('Settings')),
+          ),
+          GoRoute(
+            path: 'log',
+            builder: (_, _) => const Scaffold(body: Text('Log')),
+          ),
+          GoRoute(
+            path: 'lock',
+            builder: (_, _) => const Scaffold(body: Text('Lock')),
+          ),
+        ],
       ),
     ],
   );
@@ -43,6 +50,9 @@ Widget _wrap(
     overrides: [
       rawPositionStreamProvider.overrideWith((ref) => locationStream),
       settingsLoadStateProvider.overrideWithValue(loadState),
+      settingsRecoveredFromCorruptionProvider.overrideWithValue(
+        recoveredFromCorruption,
+      ),
       ...overrides,
     ],
     child: MaterialApp.router(
@@ -56,24 +66,26 @@ Widget _wrap(
 Future<void> _pumpMain(
   WidgetTester tester, {
   GpsPosition? position,
-  String? passwordHash,
+  AppSettings? settings,
+  NetworkInfo? networkInfo,
   Stream<GpsPosition> locationStream = const Stream<GpsPosition>.empty(),
   SettingsLoadState loadState = SettingsLoadState.ready,
+  bool recoveredFromCorruption = false,
 }) async {
   await tester.pumpWidget(
     _wrap(
       const MainScreen(),
       locationStream: locationStream,
       loadState: loadState,
+      recoveredFromCorruption: recoveredFromCorruption,
       overrides: [
         lastKnownPositionProvider.overrideWithValue(position),
         networkInfoProvider.overrideWith(
-          (ref) async => const NetworkInfo(isHotspotActive: false),
+          (ref) async =>
+              networkInfo ?? const NetworkInfo(isHotspotActive: false),
         ),
         appSettingsProvider.overrideWith(
-          () => _FakeSettingsNotifier(
-            AppSettings.defaults().copyWith(passwordHash: passwordHash),
-          ),
+          () => _FakeSettingsNotifier(settings ?? AppSettings.defaults()),
         ),
       ],
     ),
@@ -168,54 +180,78 @@ void main() {
       expect(find.textContaining('Location permission denied'), findsOneWidget);
     });
 
-    testWidgets('shows a spinner while settings are loading', (tester) async {
-      await tester.pumpWidget(
-        _wrap(
-          const MainScreen(),
-          loadState: SettingsLoadState.loading,
-          overrides: [
-            lastKnownPositionProvider.overrideWithValue(null),
-            networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false),
-            ),
-            appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults()),
-            ),
-          ],
-        ),
-      );
-      await tester.pump();
+    testWidgets(
+      'surfaces location errors even after a previous fix was received',
+      (tester) async {
+        await _pumpMain(
+          tester,
+          position: _validPos(),
+          locationStream: Stream<GpsPosition>.error(
+            const LocationPermissionDeniedError(isPermanent: true),
+          ),
+        );
+
+        expect(
+          find.textContaining('Location permission permanently denied'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('48°'), findsOneWidget);
+      },
+    );
+
+    testWidgets('shows a spinner and disables Settings while loading', (
+      tester,
+    ) async {
+      await _pumpMain(tester, loadState: SettingsLoadState.loading);
 
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(find.text('Status'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pump();
+      expect(find.text('Settings'), findsNothing);
     });
 
     testWidgets('offers a retry when settings cannot be loaded', (
       tester,
     ) async {
-      await tester.pumpWidget(
-        _wrap(
-          const MainScreen(),
-          loadState: SettingsLoadState.failed,
-          overrides: [
-            lastKnownPositionProvider.overrideWithValue(null),
-            networkInfoProvider.overrideWith(
-              (ref) async => const NetworkInfo(isHotspotActive: false),
-            ),
-            appSettingsProvider.overrideWith(
-              () => _FakeSettingsNotifier(AppSettings.defaults()),
-            ),
-          ],
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
+      await _pumpMain(tester, loadState: SettingsLoadState.failed);
 
       expect(find.text('Settings could not be loaded'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
     });
 
-    testWidgets('opens settings directly when no password is configured', (
+    testWidgets(
+      'shows a notice when corrupted settings fell back to defaults',
+      (tester) async {
+        await _pumpMain(tester, recoveredFromCorruption: true);
+
+        expect(
+          find.textContaining('Stored settings were unreadable'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('labels the preferred network interface in Status card', (
+      tester,
+    ) async {
+      await _pumpMain(
+        tester,
+        networkInfo: const NetworkInfo(
+          wifiIp: '192.168.1.42',
+          isHotspotActive: false,
+        ),
+        settings: AppSettings.defaults().copyWith(
+          networkIndex: NetworkPreset.wifi,
+        ),
+      );
+
+      expect(find.text('Wi-Fi IP (preferred)'), findsOneWidget);
+      expect(find.text('192.168.1.42'), findsOneWidget);
+    });
+
+    testWidgets('navigates to /settings via router on settings icon tap', (
       tester,
     ) async {
       await _pumpMain(tester);
@@ -225,19 +261,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('Settings'), findsOneWidget);
-    });
-
-    testWidgets('routes through the lock screen when a password is set', (
-      tester,
-    ) async {
-      await _pumpMain(tester, passwordHash: 'abc123');
-
-      await tester.tap(find.byIcon(Icons.settings_outlined));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-
-      expect(find.text('Lock'), findsOneWidget);
-      expect(find.text('Settings'), findsNothing);
     });
   });
 }

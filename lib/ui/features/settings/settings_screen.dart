@@ -7,6 +7,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/password_hasher.dart';
 import '../../../core/utils/validators.dart';
 import '../../../data/providers/location_provider.dart';
+import '../../../data/providers/session_provider.dart';
 import '../../../domain/models/app_settings.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -34,7 +35,7 @@ class SettingsScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.bookmark_border),
             tooltip: 'Connection profiles',
-            onPressed: () => context.push('/profiles'),
+            onPressed: () => context.go('/settings/profiles'),
           ),
           IconButton(
             icon: const Icon(Icons.restore),
@@ -82,7 +83,8 @@ class SettingsScreen extends ConsumerWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Reset all settings?'),
         content: const Text(
-          'All settings will be returned to their defaults. This cannot be undone.',
+          'All settings and saved profiles will be returned to their defaults. '
+          'This cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -227,8 +229,8 @@ class _GeneralSection extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(
               'Uses a foreground service on Android and the background '
-              'location indicator on iOS. A force-quit app cannot continue; '
-              'the operating system stops it.',
+              'location indicator on iOS while transmission is active. '
+              'A force-quit app cannot continue; the operating system stops it.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -244,12 +246,6 @@ class _GeneralSection extends StatelessWidget {
             value: settings.highContrast,
             onChanged: (v) =>
                 notifier.updateSingle((s) => s.copyWith(highContrast: v)),
-          ),
-          _SwitchRow(
-            label: 'True North (not Magnetic)',
-            value: settings.trueNorth,
-            onChanged: (v) =>
-                notifier.updateSingle((s) => s.copyWith(trueNorth: v)),
           ),
           _SwitchRow(
             label: 'Display Decimal Minutes',
@@ -407,6 +403,20 @@ class _NmeaSection extends StatelessWidget {
             onChanged: (v) =>
                 notifier.updateSingle((s) => s.copyWith(pashrEnabled: v)),
           ),
+          AnimatedSwitcher(
+            duration: Durations.short4,
+            child: settings.pashrEnabled
+                ? _SwitchRow(
+                    key: const ValueKey('pashr-true-north'),
+                    label: 'PASHR True North Marker (T vs M)',
+                    value: settings.trueNorth,
+                    onChanged: (v) =>
+                        notifier.updateSingle((s) => s.copyWith(trueNorth: v)),
+                  )
+                : const SizedBox.shrink(
+                    key: ValueKey('pashr-true-north-hidden'),
+                  ),
+          ),
           _SwitchRow(
             label: 'GPTXT  (Custom text)',
             value: settings.gptxtEnabled,
@@ -464,6 +474,15 @@ class _TaipSection extends StatelessWidget {
             onChanged: (v) =>
                 notifier.updateSingle((s) => s.copyWith(taipAlEnabled: v)),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'AL requires vertical speed from the platform location provider '
+              'and is omitted when unavailable (standard iOS and most Android '
+              'providers do not expose vertical speed).',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
           _ValidatedTextFieldRow(
             label: 'Device ID',
             value: settings.taipDeviceId,
@@ -498,6 +517,17 @@ class _ConnectionSection extends StatelessWidget {
         isBroadcast ||
         isWebSocket;
     final needsPort = !isSocket && !isWebSocket;
+
+    final String? Function(String?) hostValidator;
+    if (isBroadcast) {
+      hostValidator = validateIpv4Address;
+    } else if (isWebSocket) {
+      final hasWsUrl =
+          settings.websocketUrl != null && settings.websocketUrl!.isNotEmpty;
+      hostValidator = (v) => validateHostOrIp(v, allowEmpty: hasWsUrl);
+    } else {
+      hostValidator = validateIpAddress;
+    }
 
     return Card(
       child: ExpansionTile(
@@ -559,10 +589,14 @@ class _ConnectionSection extends StatelessWidget {
               value: settings.targetIpAddress,
               hint: isBroadcast
                   ? '192.168.1.255 (assumes a /24 subnet)'
+                  : isWebSocket
+                  ? '192.168.1.100 or gps.local'
                   : '192.168.1.100',
-              validator: validateIpAddress,
-              onChanged: (v) =>
-                  notifier.updateSingle((s) => s.copyWith(targetIpAddress: v)),
+              validator: hostValidator,
+              onChanged: (v) {
+                if (v.isEmpty) return;
+                notifier.updateSingle((s) => s.copyWith(targetIpAddress: v));
+              },
             ),
           if (needsPort)
             _ValidatedNumberFieldRow(
@@ -621,7 +655,7 @@ class _NetworkSection extends StatelessWidget {
             child: Text(
               'The app accepts connections on every interface and lets the '
               'operating system route traffic. This preference only labels '
-              'the address shown on the main screen.',
+              'the preferred address shown on the main screen.',
               style: theme.textTheme.bodySmall,
             ),
           ),
@@ -682,18 +716,21 @@ class _SecuritySection extends StatelessWidget {
   }
 }
 
-class _PasswordSettingRow extends StatefulWidget {
+class _PasswordSettingRow extends ConsumerStatefulWidget {
   final AppSettings settings;
   final AppSettingsNotifier notifier;
   const _PasswordSettingRow({required this.settings, required this.notifier});
 
   @override
-  State<_PasswordSettingRow> createState() => _PasswordSettingRowState();
+  ConsumerState<_PasswordSettingRow> createState() =>
+      _PasswordSettingRowState();
 }
 
-class _PasswordSettingRowState extends State<_PasswordSettingRow> {
+class _PasswordSettingRowState extends ConsumerState<_PasswordSettingRow> {
   final _controller = TextEditingController();
   bool _obscure = true;
+  bool _isSaving = false;
+  String? _errorText;
 
   @override
   void dispose() {
@@ -701,26 +738,73 @@ class _PasswordSettingRowState extends State<_PasswordSettingRow> {
     super.dispose();
   }
 
-  void _save() {
-    final raw = _controller.text.trim();
+  Future<void> _save() async {
+    if (_isSaving) return;
+    // Preserve exact characters (matching LockScreen) instead of trimming.
+    final raw = _controller.text;
     if (raw.isEmpty) {
-      widget.notifier.updateSingle((s) => s.copyWith(passwordHash: null));
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Password lock removed')));
-    } else {
-      final hash = hashPassword(raw);
-      widget.notifier.updateSingle((s) => s.copyWith(passwordHash: hash));
+      setState(() => _errorText = 'Enter a password');
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _errorText = null;
+    });
+
+    try {
+      final hash = await hashPasswordAsync(raw);
+      if (!mounted) return;
+      // Keep the current settings session unlocked so router redirect does not
+      // immediately eject the user to LockScreen upon setting a password.
+      ref.read(sessionUnlockedProvider.notifier).unlock();
+      await widget.notifier.updateSingle((s) => s.copyWith(passwordHash: hash));
+      if (!mounted) return;
       _controller.clear();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Password lock set')));
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
+  }
+
+  Future<void> _confirmRemoveLock() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove password lock?'),
+        content: const Text(
+          'Anyone with access to this device will be able to open Settings '
+          'and Connection Profiles without a password.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await widget.notifier.updateSingle((s) => s.copyWith(passwordHash: null));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Password lock removed')));
   }
 
   @override
   Widget build(BuildContext context) {
-    final isLocked = widget.settings.passwordHash != null;
+    final isLocked =
+        widget.settings.passwordHash != null &&
+        widget.settings.passwordHash!.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
@@ -741,26 +825,31 @@ class _PasswordSettingRowState extends State<_PasswordSettingRow> {
               const Spacer(),
               if (isLocked)
                 TextButton(
-                  onPressed: () => widget.notifier.updateSingle(
-                    (s) => s.copyWith(passwordHash: null),
-                  ),
+                  onPressed: _isSaving ? null : _confirmRemoveLock,
                   child: const Text('Remove Lock'),
                 ),
             ],
           ),
           const SizedBox(height: 8),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: TextField(
                   controller: _controller,
                   obscureText: _obscure,
+                  enabled: !_isSaving,
+                  onChanged: (_) {
+                    if (_errorText != null) setState(() => _errorText = null);
+                  },
+                  onSubmitted: (_) => _save(),
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: isLocked ? 'Change password' : 'Set password',
                     hintText: isLocked
                         ? 'Enter new password'
                         : 'Enter password',
+                    errorText: _errorText,
                     suffixIcon: IconButton(
                       icon: Icon(
                         _obscure ? Icons.visibility : Icons.visibility_off,
@@ -771,7 +860,16 @@ class _PasswordSettingRowState extends State<_PasswordSettingRow> {
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton.tonal(onPressed: _save, child: const Text('Set')),
+              FilledButton.tonal(
+                onPressed: _isSaving ? null : _save,
+                child: _isSaving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Set'),
+              ),
             ],
           ),
         ],
@@ -787,6 +885,7 @@ class _SwitchRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   const _SwitchRow({
+    super.key,
     required this.label,
     required this.value,
     required this.onChanged,
@@ -859,10 +958,11 @@ class _RadioRow<T> extends StatelessWidget {
 }
 
 /// A text field row that validates locally and commits the value when the
-/// field loses focus or is submitted.
+/// field loses focus, is submitted, or is unmounted.
 ///
 /// Committing on every keystroke would persist half-typed addresses and
-/// reconnect the transport for each character.
+/// reconnect the transport for each character; committing on dispose ensures
+/// tapping a radio button or collapsing a section does not discard valid input.
 class _ValidatedTextFieldRow extends StatefulWidget {
   final String label;
   final String value;
@@ -898,14 +998,16 @@ class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
   void didUpdateWidget(_ValidatedTextFieldRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Adopt external changes (apply profile, reset) only while the user is not
-    // editing this field.
+    // editing this field, and clear any stale validation error.
     if (!_focusNode.hasFocus && widget.value != _controller.text) {
       _controller.text = widget.value;
+      _error = null;
     }
   }
 
   @override
   void dispose() {
+    _commitOnDispose();
     _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
     _controller.dispose();
@@ -922,6 +1024,15 @@ class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
     if (mounted) setState(() => _error = error);
     if (error == null && value != widget.value) {
       widget.onChanged(value);
+    }
+  }
+
+  void _commitOnDispose() {
+    final value = _controller.text.trim();
+    final error = widget.validator(value);
+    if (error == null && value != widget.value) {
+      final callback = widget.onChanged;
+      Future<void>(() => callback(value));
     }
   }
 
@@ -966,7 +1077,8 @@ class _ValidatedTextFieldRowState extends State<_ValidatedTextFieldRow> {
   }
 }
 
-/// A validated numeric field row with the same commit-on-blur behaviour.
+/// A validated numeric field row with commit-on-blur and commit-on-dispose
+/// behaviour.
 class _ValidatedNumberFieldRow extends StatefulWidget {
   final String label;
   final int value;
@@ -1002,11 +1114,13 @@ class _ValidatedNumberFieldRowState extends State<_ValidatedNumberFieldRow> {
     super.didUpdateWidget(oldWidget);
     if (!_focusNode.hasFocus && widget.value.toString() != _controller.text) {
       _controller.text = widget.value.toString();
+      _error = null;
     }
   }
 
   @override
   void dispose() {
+    _commitOnDispose();
     _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
     _controller.dispose();
@@ -1024,6 +1138,16 @@ class _ValidatedNumberFieldRowState extends State<_ValidatedNumberFieldRow> {
     if (mounted) setState(() => _error = error);
     if (error == null && value != null && value != widget.value) {
       widget.onChanged(value);
+    }
+  }
+
+  void _commitOnDispose() {
+    final text = _controller.text.trim();
+    final value = int.tryParse(text);
+    final error = widget.validator(value);
+    if (error == null && value != null && value != widget.value) {
+      final callback = widget.onChanged;
+      Future<void>(() => callback(value));
     }
   }
 
@@ -1069,7 +1193,7 @@ class _ValidatedNumberFieldRowState extends State<_ValidatedNumberFieldRow> {
 }
 
 /// Unvalidated text field (optional values such as the GPTXT payload), with
-/// commit-on-blur behaviour.
+/// commit-on-blur and commit-on-dispose behaviour.
 class _TextFieldRow extends StatefulWidget {
   final String label;
   final String value;
@@ -1106,6 +1230,11 @@ class _TextFieldRowState extends State<_TextFieldRow> {
 
   @override
   void dispose() {
+    final value = _controller.text.trim();
+    if (value != widget.value) {
+      final callback = widget.onChanged;
+      Future<void>(() => callback(value));
+    }
     _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
     _controller.dispose();
