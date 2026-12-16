@@ -92,14 +92,15 @@ entitlement; without it the operating system blocks that traffic.
 
 ## Background behaviour
 
-When "Keep updating in background" is enabled:
+When "Keep updating in background" is enabled and transmission is active:
 
-- **Android** runs a location foreground service with an ongoing notification.
-  The app needs the "Allow all the time" location permission, and on Android 13+
-  notifications should be allowed so that notification stays visible.
+- **Android** runs a location foreground service (`foregroundServiceType="location"`)
+  with an ongoing notification and adapts the GPS interval to the configured
+  update frequency. On Android 13+ the app requests notification permission so
+  the foreground notification stays visible.
 - **iOS** enables background location updates and shows the system location
   indicator. iOS requires the "Always" permission; the app asks for the
-  upgrade when the setting is on.
+  upgrade when transmission runs with background updates enabled.
 
 Battery use is significantly higher with continuous high-accuracy updates.
 Lower the update rate or accuracy preset if the device must last.
@@ -107,11 +108,12 @@ Lower the update rate or accuracy preset if the device must last.
 ## Settings lock
 
 The optional lock protects the settings and connection-profile screens, not the
-position feed. It is enforced by the router, so it applies to every route and
-not just to the icon on the main screen; unlocking opens a session that is
-cleared as soon as the app is paused. Passwords are stored as salted
-PBKDF2-HMAC-SHA-256 hashes (120,000 iterations) and hashes written by older
-versions are upgraded on the next successful unlock.
+position feed. It is enforced by the router over nested routes, so it applies
+to every protected route and keeps back navigation intact; unlocking opens a
+session that is cleared as soon as the app is paused. Passwords are stored as
+salted PBKDF2-HMAC-SHA-256 hashes (120,000 iterations), derived on a worker
+isolate so unlock stays responsive, and hashes written by older versions are
+upgraded on the next successful unlock.
 
 Anyone who can modify the app's storage can remove the lock, and the lock does
 nothing to authenticate the network transports. Treat it as a convenience for a
