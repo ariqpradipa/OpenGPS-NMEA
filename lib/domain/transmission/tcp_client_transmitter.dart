@@ -4,11 +4,22 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:opengps_nmea/core/constants/app_constants.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 
 /// Pushes frames to a single remote TCP endpoint, reconnecting with backoff.
 class TcpClientTransmitter extends BaseTransmitter {
+  TcpClientTransmitter({
+    this.connectTimeout = const Duration(seconds: 5),
+    this.writeTimeout = const Duration(
+      seconds: DefaultSettings.tcpWriteTimeoutSeconds,
+    ),
+  });
+
+  final Duration connectTimeout;
+  final Duration writeTimeout;
+
   Socket? _socket;
   StreamSubscription<Uint8List>? _subscription;
   Timer? _reconnectTimer;
@@ -20,7 +31,6 @@ class TcpClientTransmitter extends BaseTransmitter {
   /// cannot resurrect a session the user already stopped.
   int _generation = 0;
 
-  static const Duration _connectTimeout = Duration(seconds: 5);
   static const Duration _initialReconnectDelay = Duration(seconds: 3);
   static const Duration _maxReconnectDelay = Duration(seconds: 30);
 
@@ -31,6 +41,8 @@ class TcpClientTransmitter extends BaseTransmitter {
   Future<void> start(AppSettings settings) async {
     if (isRunning) return;
 
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _currentSettings = settings;
     _intentionalStop = false;
     _reconnectAttempts = 0;
@@ -47,7 +59,7 @@ class TcpClientTransmitter extends BaseTransmitter {
       socket = await Socket.connect(
         settings.targetIpAddress,
         settings.targetPort,
-        timeout: _connectTimeout,
+        timeout: connectTimeout,
       );
     } catch (e) {
       if (generation != _generation || _intentionalStop) return;
@@ -61,8 +73,16 @@ class TcpClientTransmitter extends BaseTransmitter {
 
     // stop() (or a newer attempt) may have happened during the await.
     if (_intentionalStop || generation != _generation) {
-      socket.destroy();
+      try {
+        socket.destroy();
+      } catch (_) {}
       return;
+    }
+
+    try {
+      socket.setOption(SocketOption.tcpNoDelay, true);
+    } catch (_) {
+      // Ignore if unsupported on the host platform.
     }
 
     _socket = socket;
@@ -85,8 +105,15 @@ class TcpClientTransmitter extends BaseTransmitter {
     if (!identical(socket, _socket)) return;
 
     _socket = null;
-    _subscription?.cancel();
+    final sub = _subscription;
     _subscription = null;
+    unawaited(sub?.cancel());
+    try {
+      socket.destroy();
+    } catch (e) {
+      debugPrint('[TcpClientTransmitter] error destroying socket: $e');
+    }
+
     setRunning(false);
     setClientCount(0);
     setStatus(TransmitterStatus.reconnecting);
@@ -110,7 +137,7 @@ class TcpClientTransmitter extends BaseTransmitter {
         return;
       }
       _reconnectAttempts++;
-      _connect(_currentSettings!, generation);
+      unawaited(_connect(_currentSettings!, generation));
     });
   }
 
@@ -150,7 +177,7 @@ class TcpClientTransmitter extends BaseTransmitter {
       for (final data in dataList) {
         socket.add(utf8.encode(data));
       }
-      await socket.flush();
+      await socket.flush().timeout(writeTimeout);
       recordSuccessfulSend();
       return SendOutcome.accepted;
     } catch (e) {

@@ -1,26 +1,20 @@
 /// UDP Multicast transmitter tests.
-///
-/// Real multicast requires a running network interface and cannot be fully
-/// exercised in unit tests without OS privileges.  This file covers:
-///  - Correct initial state
-///  - Safe stop without prior start
-///  - Address selection / error handling
-///
-/// End-to-end multicast smoke tests live in integration_test/multicast_test.dart
-/// and require a device with a real network interface.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opengps_nmea/core/constants/app_constants.dart';
+import 'package:opengps_nmea/core/errors/app_errors.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/udp_multicast_transmitter.dart';
 
-AppSettings _settings({String groupAddress = '239.255.255.250'}) =>
-    AppSettings.defaults().copyWith(
-      multicastGroupAddress: groupAddress,
-      targetPort: DefaultSettings.defaultPort,
-    );
+AppSettings _settings({
+  String groupAddress = '239.255.255.250',
+  int targetPort = DefaultSettings.defaultPort,
+}) => AppSettings.defaults().copyWith(
+  multicastGroupAddress: groupAddress,
+  targetPort: targetPort,
+);
 
 void main() {
   group('UdpMulticastTransmitter', () {
@@ -29,6 +23,7 @@ void main() {
       expect(tx.isRunning, isFalse);
       expect(tx.connectedClientCount, 0);
       expect(tx.status, TransmitterStatus.idle);
+      expect(tx.resolvedTarget, isNull);
       tx.dispose();
     });
 
@@ -38,41 +33,74 @@ void main() {
       tx.dispose();
     });
 
-    test('send() without start() is a no-op', () async {
+    test('send() without start() returns notReady', () async {
       final tx = UdpMulticastTransmitter();
-      await expectLater(tx.send(r'$GPGGA,test*00'), completes);
+      expect(await tx.send(r'$GPGGA,test*00'), SendOutcome.notReady);
       tx.dispose();
     });
 
-    test('start() with invalid multicast address sets error status', () async {
+    test(
+      'start() with unicast address rejects and sets error status',
+      () async {
+        final tx = UdpMulticastTransmitter();
+        final badSettings = _settings(groupAddress: '192.168.1.1');
+        await expectLater(tx.start(badSettings), throwsArgumentError);
+        expect(tx.status, TransmitterStatus.error);
+        expect(tx.resolvedTarget, isNull);
+        tx.dispose();
+      },
+    );
+
+    test('start() with IPv6 multicast address rejects', () async {
       final tx = UdpMulticastTransmitter();
-      final badSettings = _settings(groupAddress: '192.168.1.1');
-      await expectLater(tx.start(badSettings), throwsA(anything));
+      final badSettings = _settings(groupAddress: 'ff02::1');
+      await expectLater(tx.start(badSettings), throwsArgumentError);
+      expect(tx.status, TransmitterStatus.error);
       tx.dispose();
     });
 
-    test('clientCountStream emits after start/stop cycle', () async {
+    test('start() with invalid port rejects with InvalidPortError', () async {
       final tx = UdpMulticastTransmitter();
-      final counts = <int>[];
-      final sub = tx.clientCountStream.listen(counts.add);
-
-      // start() may fail on CI (no network), so we just check the stream
-      // exists and is broadcastable without crashing.
-      await sub.cancel();
+      final badSettings = _settings(targetPort: 0);
+      await expectLater(
+        tx.start(badSettings),
+        throwsA(isA<InvalidPortError>()),
+      );
+      expect(tx.status, TransmitterStatus.error);
       tx.dispose();
     });
-  });
 
-  group('UdpMulticastTransmitter address validation', () {
-    test('valid multicast range 224.x is accepted', () {
-      // Just verify no exception building settings — actual bind tested live
-      final settings = _settings(groupAddress: '224.0.0.1');
-      expect(settings.multicastGroupAddress, '224.0.0.1');
+    test('start() assigns resolvedTarget and send() accepts frames', () async {
+      final tx = UdpMulticastTransmitter();
+      addTearDown(() async {
+        await tx.stop();
+        tx.dispose();
+      });
+
+      await tx.start(_settings());
+      expect(tx.isRunning, isTrue);
+      expect(tx.status, TransmitterStatus.connected);
+      expect(tx.resolvedTarget?.address, '239.255.255.250');
+
+      final outcome = await tx.send('\$GPGGA,test*00\r\n');
+      expect(outcome, SendOutcome.accepted);
+      expect(tx.lastSuccessfulSend, isNotNull);
     });
 
-    test('valid multicast range 239.x is accepted', () {
-      final settings = _settings(groupAddress: '239.255.255.250');
-      expect(settings.multicastGroupAddress, '239.255.255.250');
+    test('resolveTarget accepts valid IPv4 multicast range', () async {
+      final tx = UdpMulticastTransmitter();
+      addTearDown(tx.dispose);
+
+      expect(
+        (await tx.resolveTarget(_settings(groupAddress: '224.0.0.1'))).address,
+        '224.0.0.1',
+      );
+      expect(
+        (await tx.resolveTarget(
+          _settings(groupAddress: '239.255.255.250'),
+        )).address,
+        '239.255.255.250',
+      );
     });
   });
 }

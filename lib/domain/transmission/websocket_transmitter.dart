@@ -8,6 +8,10 @@ import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 
 /// Streams frames to a WebSocket endpoint.
 class WebSocketTransmitter extends BaseTransmitter {
+  WebSocketTransmitter({this.handshakeTimeout = const Duration(seconds: 10)});
+
+  final Duration handshakeTimeout;
+
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
   AppSettings? _currentSettings;
@@ -16,7 +20,6 @@ class WebSocketTransmitter extends BaseTransmitter {
   int _reconnectAttempts = 0;
   int _generation = 0;
 
-  static const Duration _handshakeTimeout = Duration(seconds: 10);
   static const Duration _initialReconnectDelay = Duration(seconds: 1);
   static const Duration _maxReconnectDelay = Duration(seconds: 30);
 
@@ -26,6 +29,13 @@ class WebSocketTransmitter extends BaseTransmitter {
   @override
   Future<void> start(AppSettings settings) async {
     if (isRunning) return;
+
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+
+    // Validate the target URI synchronously so permanently malformed URLs fail
+    // fast instead of entering an endless reconnect loop.
+    _parseWebSocketUri(settings);
 
     _currentSettings = settings;
     _intentionalStop = false;
@@ -38,23 +48,29 @@ class WebSocketTransmitter extends BaseTransmitter {
     if (_intentionalStop || generation != _generation) return;
     setStatus(TransmitterStatus.connecting);
 
-    final url = _buildWebSocketUrl(settings);
+    final Uri uri;
+    try {
+      uri = _parseWebSocketUri(settings);
+    } catch (_) {
+      if (generation != _generation || _intentionalStop) return;
+      setRunning(false);
+      setClientCount(0);
+      setStatus(TransmitterStatus.error);
+      return;
+    }
+
     WebSocketChannel? channel;
     try {
-      channel = WebSocketChannel.connect(Uri.parse(url));
+      channel = WebSocketChannel.connect(uri);
       // `connect` is lazy: without awaiting `ready` the handshake could still
       // fail after we reported success.
-      await channel.ready.timeout(_handshakeTimeout);
+      await channel.ready.timeout(handshakeTimeout);
     } catch (e) {
       // Close a channel that was created but never became usable, so a timed
       // out handshake does not leak a connection attempt.
-      try {
-        await channel?.sink.close();
-      } catch (_) {
-        // Already closed or never opened; nothing else to do.
-      }
+      await _safeCloseChannel(channel);
       if (generation != _generation || _intentionalStop) return;
-      debugPrint('[WebSocketTransmitter] connection to $url failed: $e');
+      debugPrint('[WebSocketTransmitter] connection to $uri failed: $e');
       setRunning(false);
       setClientCount(0);
       setStatus(TransmitterStatus.reconnecting);
@@ -63,7 +79,7 @@ class WebSocketTransmitter extends BaseTransmitter {
     }
 
     if (_intentionalStop || generation != _generation) {
-      await channel.sink.close();
+      await _safeCloseChannel(channel);
       return;
     }
 
@@ -82,17 +98,43 @@ class WebSocketTransmitter extends BaseTransmitter {
     );
   }
 
+  Uri _parseWebSocketUri(AppSettings settings) {
+    final url = _buildWebSocketUrl(settings);
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (uri.scheme.toLowerCase() != 'ws' &&
+            uri.scheme.toLowerCase() != 'wss') ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty) {
+      setStatus(TransmitterStatus.error);
+      throw ArgumentError.value(
+        url,
+        'websocketUrl',
+        'must be a valid ws:// or wss:// URL with a host',
+      );
+    }
+    return uri;
+  }
+
   String _buildWebSocketUrl(AppSettings settings) {
-    final urlString = settings.websocketUrl;
+    final urlString = settings.websocketUrl?.trim();
     if (urlString != null && urlString.isNotEmpty) {
-      if (!urlString.startsWith('ws://') && !urlString.startsWith('wss://')) {
+      final lower = urlString.toLowerCase();
+      if (!lower.startsWith('ws://') && !lower.startsWith('wss://')) {
         return 'ws://$urlString';
       }
       return urlString;
     }
-    final host = settings.targetIpAddress;
-    // IPv6 literals must be bracketed inside a URI.
-    final authority = host.contains(':') ? '[$host]' : host;
+    final host = settings.targetIpAddress.trim();
+    final String authority;
+    if (host.startsWith('[') && host.endsWith(']')) {
+      authority = host;
+    } else if (host.contains(':')) {
+      // IPv6 literals must be bracketed and zone IDs percent-encoded (RFC 6874).
+      authority = '[${host.replaceAll('%', '%25')}]';
+    } else {
+      authority = host;
+    }
     return 'ws://$authority:${settings.websocketPort}';
   }
 
@@ -101,12 +143,24 @@ class WebSocketTransmitter extends BaseTransmitter {
     if (!identical(channel, _channel)) return;
 
     _channel = null;
-    _subscription?.cancel();
+    final sub = _subscription;
     _subscription = null;
+    unawaited(sub?.cancel());
+    unawaited(_safeCloseChannel(channel));
+
     setRunning(false);
     setClientCount(0);
     setStatus(TransmitterStatus.reconnecting);
     _scheduleReconnect(_generation);
+  }
+
+  Future<void> _safeCloseChannel(WebSocketChannel? channel) async {
+    if (channel == null) return;
+    try {
+      await channel.sink.close();
+    } catch (e) {
+      debugPrint('[WebSocketTransmitter] error closing channel: $e');
+    }
   }
 
   void _scheduleReconnect(int generation) {
@@ -126,7 +180,7 @@ class WebSocketTransmitter extends BaseTransmitter {
         return;
       }
       _reconnectAttempts++;
-      _connect(_currentSettings!, generation);
+      unawaited(_connect(_currentSettings!, generation));
     });
   }
 
@@ -142,11 +196,7 @@ class WebSocketTransmitter extends BaseTransmitter {
 
     final channel = _channel;
     _channel = null;
-    try {
-      await channel?.sink.close();
-    } catch (e) {
-      debugPrint('[WebSocketTransmitter] error closing channel: $e');
-    }
+    await _safeCloseChannel(channel);
 
     setClientCount(0);
     setRunning(false);

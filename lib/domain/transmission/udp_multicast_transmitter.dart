@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:opengps_nmea/core/errors/app_errors.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 import 'package:opengps_nmea/domain/transmission/datagram_transmitter.dart';
@@ -21,38 +22,64 @@ class UdpMulticastTransmitter extends DatagramTransmitter {
         'not an IPv4 multicast group (224.0.0.0 – 239.255.255.255)',
       );
     }
-    _group = group;
     return group;
   }
 
   @override
   Future<void> start(AppSettings settings) async {
     if (isRunning) return;
+    final startGen = ++generation;
     setStatus(TransmitterStatus.connecting);
 
-    try {
-      await resolveTarget(settings);
-      targetPort = settings.targetPort;
-      _interface = await _selectInterface();
+    if (settings.targetPort < 1 || settings.targetPort > 65535) {
+      setRunning(false);
+      setClientCount(0);
+      setStatus(TransmitterStatus.error);
+      throw InvalidPortError(settings.targetPort);
+    }
 
-      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-      socket!.multicastLoopback = false;
+    RawDatagramSocket? boundSocket;
+    try {
+      final group = await resolveTarget(settings);
+      if (startGen != generation) return;
+
+      final interface = await _selectInterface();
+      if (startGen != generation) return;
+
+      boundSocket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      if (startGen != generation) {
+        boundSocket.close();
+        return;
+      }
+      boundSocket.multicastLoopback = false;
 
       // Joining selects the outgoing interface on several platforms. A failure
       // here means the group cannot be reached from this host, so report it
       // instead of silently sending into the void.
-      if (_interface != null) {
-        socket!.joinMulticast(_group!, _interface);
+      if (interface != null) {
+        boundSocket.joinMulticast(group, interface);
       } else {
-        socket!.joinMulticast(_group!);
+        boundSocket.joinMulticast(group);
       }
+
+      _group = group;
+      _interface = interface;
+      targetAddress = group;
+      targetPort = settings.targetPort;
+      socket = boundSocket;
 
       setClientCount(0);
       setRunning(true);
       setStatus(TransmitterStatus.connected);
     } catch (e) {
+      try {
+        boundSocket?.close();
+      } catch (_) {}
+      if (startGen != generation) return;
       await closeSocket();
       targetAddress = null;
+      _group = null;
+      _interface = null;
       setRunning(false);
       setClientCount(0);
       setStatus(TransmitterStatus.error);
@@ -80,6 +107,7 @@ class UdpMulticastTransmitter extends DatagramTransmitter {
 
   @override
   Future<void> stop() async {
+    generation++;
     if (socket != null && _group != null) {
       try {
         if (_interface != null) {

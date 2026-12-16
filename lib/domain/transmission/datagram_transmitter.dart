@@ -3,15 +3,17 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:opengps_nmea/core/errors/app_errors.dart';
 import 'package:opengps_nmea/domain/models/app_settings.dart';
 import 'package:opengps_nmea/domain/transmission/abstract_transmitter.dart';
 
 /// Shared implementation for UDP senders.
 ///
 /// Every datagram transport is a sender only: it binds an ephemeral local
-/// port and writes to a resolved [target]. There is no way to know how many
-/// receivers exist, so [tracksRecipients] stays false and the client count is
-/// always zero rather than a fabricated `1`.
+/// port matching the target's address family (IPv4 or IPv6) and writes to a
+/// resolved [target]. There is no way to know how many receivers exist, so
+/// [tracksRecipients] stays false and the client count is always zero rather
+/// than a fabricated `1`.
 abstract class DatagramTransmitter extends BaseTransmitter {
   @protected
   RawDatagramSocket? socket;
@@ -21,6 +23,9 @@ abstract class DatagramTransmitter extends BaseTransmitter {
 
   @protected
   int targetPort = 0;
+
+  @protected
+  int generation = 0;
 
   /// Whether this transport needs broadcast permissions on the socket.
   bool get enableBroadcast => false;
@@ -33,17 +38,45 @@ abstract class DatagramTransmitter extends BaseTransmitter {
   @override
   Future<void> start(AppSettings settings) async {
     if (isRunning) return;
+    final startGen = ++generation;
     setStatus(TransmitterStatus.connecting);
 
+    if (settings.targetPort < 1 || settings.targetPort > 65535) {
+      setRunning(false);
+      setClientCount(0);
+      setStatus(TransmitterStatus.error);
+      throw InvalidPortError(settings.targetPort);
+    }
+
+    RawDatagramSocket? boundSocket;
     try {
-      targetAddress = await resolveTarget(settings);
+      final resolved = await resolveTarget(settings);
+      if (startGen != generation) return;
+
+      final bindAddress = resolved.type == InternetAddressType.IPv6
+          ? InternetAddress.anyIPv6
+          : InternetAddress.anyIPv4;
+      boundSocket = await RawDatagramSocket.bind(bindAddress, 0);
+      if (startGen != generation) {
+        boundSocket.close();
+        return;
+      }
+
+      if (enableBroadcast && resolved.type == InternetAddressType.IPv4) {
+        boundSocket.broadcastEnabled = true;
+      }
+
+      targetAddress = resolved;
       targetPort = settings.targetPort;
-      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-      socket!.broadcastEnabled = enableBroadcast;
+      socket = boundSocket;
       setClientCount(0);
       setRunning(true);
       setStatus(TransmitterStatus.connected);
     } catch (e) {
+      try {
+        boundSocket?.close();
+      } catch (_) {}
+      if (startGen != generation) return;
       await closeSocket();
       targetAddress = null;
       setRunning(false);
@@ -55,6 +88,7 @@ abstract class DatagramTransmitter extends BaseTransmitter {
 
   @override
   Future<void> stop() async {
+    generation++;
     await closeSocket();
     targetAddress = null;
     setClientCount(0);

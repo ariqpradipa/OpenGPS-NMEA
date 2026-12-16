@@ -99,9 +99,9 @@ abstract class DefaultSettings {
   // ── Display ─────────────────────────────────────────────────────────
   static const int defaultSpeedUnitIndex = SpeedUnitPreset.knots;
 
-  // ── Timeouts ────────────────────────────────────────────────────────
-  static const int tcpKeepaliveSeconds = 30;
-  static const int tcpIdleTimeoutSeconds = 120;
+  // ── Timeouts & limits ───────────────────────────────────────────────
+  static const int tcpWriteTimeoutSeconds = 3;
+  static const int tcpMaxClients = 32;
 }
 
 /// Storage key names.
