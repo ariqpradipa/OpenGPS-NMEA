@@ -115,33 +115,54 @@ void main() {
       expect(repository.settings, AppSettings.defaults());
     });
 
-    test('an edit made before the document loads is not discarded', () async {
-      final repository = await _newRepository();
-      final loaded = Completer<SettingsRepository>();
+    test(
+      'an edit made before the document loads merges with persisted settings',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          SettingsRepository.settingsKey:
+              '{"version":2,"targetPort":4242,"passwordHash":"saved-hash"}',
+        });
+        final repository = await _newRepository();
+        final loaded = Completer<SettingsRepository>();
 
-      final container = ProviderContainer(
-        overrides: <Override>[
-          settingsRepositoryProvider.overrideWith((ref) => loaded.future),
-        ],
-      );
-      addTearDown(container.dispose);
+        final container = ProviderContainer(
+          overrides: <Override>[
+            settingsRepositoryProvider.overrideWith((ref) => loaded.future),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      // Build the notifier while the repository is still loading.
-      expect(container.read(appSettingsProvider), AppSettings.defaults());
+        // Build the notifier while the repository is still loading.
+        expect(container.read(appSettingsProvider), AppSettings.defaults());
 
-      await container
-          .read(appSettingsProvider.notifier)
-          .updateSingle((s) => s.copyWith(highContrast: true));
+        await container
+            .read(appSettingsProvider.notifier)
+            .updateSingle((s) => s.copyWith(highContrast: true));
 
-      loaded.complete(repository);
-      await container.read(settingsRepositoryProvider.future);
+        loaded.complete(repository);
+        await container.read(settingsRepositoryProvider.future);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      expect(
-        container.read(appSettingsProvider).highContrast,
-        isTrue,
-        reason: 'the repository load must not overwrite a user edit',
-      );
-    });
+        final merged = container.read(appSettingsProvider);
+        expect(
+          merged.highContrast,
+          isTrue,
+          reason: 'the repository load must not overwrite a user edit',
+        );
+        expect(
+          merged.targetPort,
+          4242,
+          reason: 'persisted settings must survive a pre-load edit',
+        );
+        expect(
+          merged.passwordHash,
+          'saved-hash',
+          reason: 'password lock must not be wiped by a pre-load edit',
+        );
+        expect(repository.settings.highContrast, isTrue);
+        expect(repository.settings.passwordHash, 'saved-hash');
+      },
+    );
   });
 
   group('ConnectionProfilesNotifier', () {
@@ -174,6 +195,19 @@ void main() {
       await notifier.deleteProfile('p1');
       expect(container.read(connectionProfilesProvider), isEmpty);
       expect(repository.connectionProfiles, isEmpty);
+    });
+  });
+
+  group('isKnownHotspotIp', () {
+    test('detects Android legacy and iOS personal hotspot subnets', () {
+      expect(isKnownHotspotIp('192.168.43.1'), isTrue);
+      expect(isKnownHotspotIp('172.20.10.1'), isTrue);
+    });
+
+    test('does not misclassify corporate LAN or CGNAT/Tailscale IPs', () {
+      expect(isKnownHotspotIp('172.20.5.12'), isFalse);
+      expect(isKnownHotspotIp('100.64.0.10'), isFalse);
+      expect(isKnownHotspotIp('192.168.1.42'), isFalse);
     });
   });
 }

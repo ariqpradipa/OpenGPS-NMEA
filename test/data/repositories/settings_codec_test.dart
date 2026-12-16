@@ -114,6 +114,23 @@ void main() {
       );
     });
 
+    test('repairs corrupted network addresses, URLs, and TAIP ID', () {
+      final decoded = SettingsCodec.decode({
+        'targetIpAddress': 'not a host!',
+        'multicastGroupAddress': '192.168.1.1',
+        'websocketUrl': 'ws://',
+        'taipDeviceId': 'TOOLONG!!',
+      });
+
+      expect(decoded.targetIpAddress, DefaultSettings.defaultTargetIpAddress);
+      expect(
+        decoded.multicastGroupAddress,
+        DefaultSettings.defaultMulticastAddress,
+      );
+      expect(decoded.websocketUrl, isNull);
+      expect(decoded.taipDeviceId, 'TOOL');
+    });
+
     test('leaves valid values untouched', () {
       final settings = AppSettings.defaults().copyWith(
         connectionMethodIndex: ConnectionMethodPreset.tcpClient,

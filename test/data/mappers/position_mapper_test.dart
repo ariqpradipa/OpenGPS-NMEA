@@ -91,6 +91,17 @@ void main() {
         expect(mapped.hasFix, isTrue);
       });
 
+      test(
+        'marks a fix invalid when platform reports negative accuracy sentinel',
+        () {
+          final mapped = mapPlatformPosition(
+            _position(accuracy: -1, hasAccuracy: true),
+          );
+          expect(mapped!.accuracy, isNull);
+          expect(mapped.hasFix, isFalse);
+        },
+      );
+
       test('honours a custom threshold', () {
         final mapped = mapPlatformPosition(
           _position(accuracy: 40),
@@ -122,6 +133,35 @@ void main() {
         );
         expect(mapped!.heading, isNull);
       });
+
+      test(
+        'drops iOS negative course sentinel even when hasHeading is true',
+        () {
+          final mapped = mapPlatformPosition(
+            _position(heading: -1, hasHeading: true),
+          );
+          expect(mapped!.heading, isNull);
+        },
+      );
+
+      test(
+        'drops negative headingAccuracy and non-positive verticalAccuracy',
+        () {
+          final iosSample = Position.fromMap({
+            'latitude': 48.0,
+            'longitude': 17.0,
+            'timestamp': DateTime.utc(2024, 6, 15).millisecondsSinceEpoch,
+            'accuracy': 5.0,
+            'altitude': 100.0,
+            'altitude_accuracy': 0.0,
+            'heading': 90.0,
+            'heading_accuracy': -1.0,
+          });
+          final mapped = mapPlatformPosition(iosSample)!;
+          expect(mapped.verticalAccuracy, isNull);
+          expect(mapped.headingAccuracy, isNull);
+        },
+      );
 
       test('normalises a heading of 360 to zero', () {
         expect(mapPlatformPosition(_position(heading: 360))!.heading, 0);

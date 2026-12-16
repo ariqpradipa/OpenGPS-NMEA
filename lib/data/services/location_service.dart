@@ -1,16 +1,24 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../core/constants/app_constants.dart';
+
+/// Outcome of a location permission check/request.
+enum LocationPermissionResult { granted, denied, deniedForever }
 
 /// Thin, testable wrapper around [GeolocatorPlatform].
 ///
 /// The service owns two platform concerns: which [LocationSettings] to use
 /// (including the background configuration) and when to request the "always"
-/// location permission.
+/// location permission and Android 13+ notification permission.
 class LocationService {
+  static const MethodChannel _permissionsChannel = MethodChannel(
+    'com.opengps_nmea/permissions',
+  );
+
   final GeolocatorPlatform _geolocator;
 
   Stream<Position>? _positionStream;
@@ -55,14 +63,16 @@ class LocationService {
   /// Builds the settings for the current platform.
   ///
   /// On Android, background operation requires a foreground service, so a
-  /// notification configuration is attached when [background] is true. On iOS,
-  /// background updates are enabled together with the system indicator that
-  /// Apple requires while they are active.
+  /// notification configuration is attached when [background] is true, and
+  /// [intervalDuration] lets slower update frequencies save GPS battery. On
+  /// iOS, background updates are enabled together with the system indicator
+  /// that Apple requires while they are active.
   @visibleForTesting
   static LocationSettings buildLocationSettings({
     required int accuracyPreset,
     required int distanceFilter,
     required bool background,
+    Duration? intervalDuration,
     TargetPlatform? platform,
   }) {
     final accuracy = accuracyFromPreset(accuracyPreset);
@@ -70,10 +80,15 @@ class LocationService {
 
     switch (target) {
       case TargetPlatform.android:
+        final effectiveInterval =
+            intervalDuration != null &&
+                intervalDuration > const Duration(seconds: 1)
+            ? intervalDuration
+            : const Duration(seconds: 1);
         return AndroidSettings(
           accuracy: accuracy,
           distanceFilter: distanceFilter,
-          intervalDuration: const Duration(seconds: 1),
+          intervalDuration: effectiveInterval,
           foregroundNotificationConfig: background
               ? _foregroundNotification
               : null,
@@ -103,12 +118,15 @@ class LocationService {
         setOngoing: true,
       );
 
-  /// Requests location permission.
+  /// Requests location permission and distinguishes a permanent denial from a
+  /// transient one.
   ///
   /// When [background] is true and the platform is iOS, a second request is
   /// made so the user can upgrade a "while in use" grant to "always"; iOS does
   /// not upgrade implicitly.
-  Future<bool> checkAndRequestPermission({bool background = false}) async {
+  Future<LocationPermissionResult> checkAndRequestPermissionStatus({
+    bool background = false,
+  }) async {
     try {
       var permission = await _geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -119,11 +137,43 @@ class LocationService {
           defaultTargetPlatform == TargetPlatform.iOS) {
         permission = await _geolocator.requestPermission();
       }
-      return permission == LocationPermission.always ||
-          permission == LocationPermission.whileInUse;
+      if (permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse) {
+        return LocationPermissionResult.granted;
+      }
+      if (permission == LocationPermission.deniedForever) {
+        return LocationPermissionResult.deniedForever;
+      }
+      return LocationPermissionResult.denied;
     } catch (e) {
       debugPrint('[LocationService] permission check failed: $e');
-      return false;
+      return LocationPermissionResult.denied;
+    }
+  }
+
+  /// Convenience boolean wrapper around [checkAndRequestPermissionStatus].
+  Future<bool> checkAndRequestPermission({bool background = false}) async {
+    final status = await checkAndRequestPermissionStatus(
+      background: background,
+    );
+    return status == LocationPermissionResult.granted;
+  }
+
+  /// Requests Android 13+ `POST_NOTIFICATIONS` permission so the location
+  /// foreground service notification remains visible. Safe no-op on other
+  /// platforms or when the platform channel is absent (e.g. unit tests).
+  Future<void> requestNotificationPermissionIfNeeded() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _permissionsChannel.invokeMethod<bool>(
+        'requestNotificationPermission',
+      );
+    } on MissingPluginException {
+      // Unit tests or platforms without the native handler.
+    } catch (e) {
+      debugPrint(
+        '[LocationService] notification permission request failed: $e',
+      );
     }
   }
 
@@ -137,9 +187,14 @@ class LocationService {
   }
 
   /// Starts a position stream, replacing any previous one.
+  ///
+  /// When the last subscriber cancels, the underlying native platform
+  /// subscription is cancelled automatically so the GPS radio and Android
+  /// foreground service do not keep running.
   Stream<Position> getPositionStream({
     int accuracyPreset = GpsAccuracyPreset.best,
     bool background = false,
+    Duration? intervalDuration,
     int? distanceFilterOverride,
   }) {
     final distanceFilter =
@@ -152,17 +207,32 @@ class LocationService {
         accuracyPreset: accuracyPreset,
         distanceFilter: distanceFilter,
         background: background,
+        intervalDuration: intervalDuration,
       ),
     );
 
-    _controller = StreamController<Position>.broadcast();
+    late final StreamController<Position> controller;
+    controller = StreamController<Position>.broadcast(
+      onCancel: () {
+        if (identical(_controller, controller)) {
+          _disposeStream();
+        }
+      },
+    );
+    _controller = controller;
     _subscription = _positionStream!.listen(
-      _controller!.add,
-      onError: _controller!.addError,
-      onDone: _controller!.close,
+      (position) {
+        if (!controller.isClosed) controller.add(position);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!controller.isClosed) controller.addError(error, stackTrace);
+      },
+      onDone: () {
+        if (!controller.isClosed) controller.close();
+      },
     );
 
-    return _controller!.stream;
+    return controller.stream;
   }
 
   void dispose() {
@@ -170,10 +240,14 @@ class LocationService {
   }
 
   void _disposeStream() {
-    _subscription?.cancel();
+    final subscription = _subscription;
+    final controller = _controller;
     _subscription = null;
     _positionStream = null;
-    _controller?.close();
     _controller = null;
+    unawaited(subscription?.cancel());
+    if (controller != null && !controller.isClosed) {
+      unawaited(controller.close());
+    }
   }
 }

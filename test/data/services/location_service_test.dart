@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -10,6 +12,7 @@ class _FakeGeolocator extends GeolocatorPlatform {
   bool serviceEnabled = true;
   int requestCount = 0;
   int checkCount = 0;
+  int streamCancelCount = 0;
   LocationSettings? lastSettings;
 
   @override
@@ -31,7 +34,10 @@ class _FakeGeolocator extends GeolocatorPlatform {
   @override
   Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
     lastSettings = locationSettings;
-    return const Stream<Position>.empty();
+    final controller = StreamController<Position>(
+      onCancel: () => streamCancelCount++,
+    );
+    return controller.stream;
   }
 }
 
@@ -50,6 +56,21 @@ void main() {
       expect(android.foregroundNotificationConfig, isNotNull);
       expect(android.foregroundNotificationConfig!.enableWakeLock, isTrue);
       expect(android.intervalDuration, const Duration(seconds: 1));
+    });
+
+    test('Android applies longer intervalDuration when requested', () {
+      final settings = LocationService.buildLocationSettings(
+        accuracyPreset: GpsAccuracyPreset.best,
+        distanceFilter: 0,
+        background: true,
+        intervalDuration: const Duration(seconds: 30),
+        platform: TargetPlatform.android,
+      );
+
+      expect(
+        (settings as AndroidSettings).intervalDuration,
+        const Duration(seconds: 30),
+      );
     });
 
     test('Android without background has no foreground service', () {
@@ -179,6 +200,20 @@ void main() {
       expect(await service.checkAndRequestPermission(), isFalse);
     });
 
+    test('distinguishes deniedForever from transient denied', () async {
+      final geolocator = _FakeGeolocator()
+        ..permission = LocationPermission.deniedForever;
+
+      final service = LocationService(geolocator: geolocator);
+      addTearDown(service.dispose);
+
+      expect(
+        await service.checkAndRequestPermissionStatus(),
+        LocationPermissionResult.deniedForever,
+      );
+      expect(geolocator.requestCount, 0);
+    });
+
     test('upgrades to always on iOS when background is requested', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
 
@@ -250,6 +285,20 @@ void main() {
       service.getPositionStream(accuracyPreset: GpsAccuracyPreset.moderate);
 
       expect(geolocator.lastSettings!.accuracy, LocationAccuracy.high);
+    });
+
+    test('cancels platform subscription when last listener cancels', () async {
+      final geolocator = _FakeGeolocator();
+      final service = LocationService(geolocator: geolocator);
+      addTearDown(service.dispose);
+
+      final stream = service.getPositionStream();
+      final sub = stream.listen((_) {});
+      expect(geolocator.streamCancelCount, 0);
+
+      await sub.cancel();
+      await Future<void>.delayed(Duration.zero);
+      expect(geolocator.streamCancelCount, 1);
     });
   });
 

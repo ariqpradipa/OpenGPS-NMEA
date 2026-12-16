@@ -17,8 +17,14 @@ class FakeTransmitter extends BaseTransmitter {
   final List<String> sent = [];
   int startCount = 0;
   int stopCount = 0;
+  int concurrentSends = 0;
+  int maxConcurrentSends = 0;
   SendOutcome outcome = SendOutcome.accepted;
   Duration startDelay = Duration.zero;
+  Completer<void>? startGate;
+  Completer<void>? stopGate;
+  Completer<void>? sendGate;
+  bool failStartOnStop = false;
   Object? startError;
   bool reportsClients = true;
 
@@ -28,6 +34,13 @@ class FakeTransmitter extends BaseTransmitter {
   @override
   Future<void> start(AppSettings settings) async {
     startCount++;
+    setStatus(TransmitterStatus.connecting);
+    if (startGate != null) {
+      await startGate!.future;
+      if (failStartOnStop) {
+        throw const TransmissionError('closed during start');
+      }
+    }
     if (startDelay > Duration.zero) {
       await Future<void>.delayed(startDelay);
     }
@@ -41,25 +54,37 @@ class FakeTransmitter extends BaseTransmitter {
   @override
   Future<void> stop() async {
     stopCount++;
+    if (stopGate != null) {
+      await stopGate!.future;
+    }
+    if (failStartOnStop && startGate != null && !startGate!.isCompleted) {
+      startGate!.complete();
+    }
     setRunning(false);
     setClientCount(0);
     setStatus(TransmitterStatus.idle);
   }
 
   @override
-  Future<SendOutcome> send(String data) async {
-    if (outcome != SendOutcome.accepted) return outcome;
-    sent.add(data);
-    recordSuccessfulSend();
-    return SendOutcome.accepted;
-  }
+  Future<SendOutcome> send(String data) => sendMultiple([data]);
 
   @override
   Future<SendOutcome> sendMultiple(List<String> dataList) async {
-    if (outcome != SendOutcome.accepted) return outcome;
-    sent.addAll(dataList);
-    recordSuccessfulSend();
-    return SendOutcome.accepted;
+    concurrentSends++;
+    if (concurrentSends > maxConcurrentSends) {
+      maxConcurrentSends = concurrentSends;
+    }
+    try {
+      if (sendGate != null) {
+        await sendGate!.future;
+      }
+      if (outcome != SendOutcome.accepted) return outcome;
+      sent.addAll(dataList);
+      recordSuccessfulSend();
+      return SendOutcome.accepted;
+    } finally {
+      concurrentSends--;
+    }
   }
 }
 
@@ -283,6 +308,48 @@ void main() {
       expect(h.transmitter.isRunning, isFalse);
       expect(h.transmitter.stopCount, greaterThanOrEqualTo(1));
     });
+
+    test(
+      'slow stop completing after a new start does not wipe the active state',
+      () async {
+        final tx1 = FakeTransmitter()..stopGate = Completer<void>();
+        final tx2 = FakeTransmitter();
+        var created = 0;
+        final positions = StreamController<GpsPosition>.broadcast();
+        final container = ProviderContainer(
+          overrides: <Override>[
+            transmitterFactoryProvider.overrideWithValue(
+              (_) => created++ == 0 ? tx1 : tx2,
+            ),
+            positionStreamProvider.overrideWith((ref) => positions.stream),
+            appSettingsProvider.overrideWith(
+              () => _MutableSettingsNotifier(AppSettings.defaults()),
+            ),
+          ],
+        );
+        addTearDown(() {
+          container.dispose();
+          positions.close();
+        });
+        container.listen(transmissionCoordinatorProvider, (_, _) {});
+
+        final coord = container.read(transmissionCoordinatorProvider.notifier);
+        await coord.start();
+        final stopping = coord.stop();
+        await Future<void>.delayed(Duration.zero);
+
+        await coord.start();
+        expect(tx2.isRunning, isTrue);
+
+        tx1.stopGate!.complete();
+        await stopping;
+
+        final state = container.read(transmissionCoordinatorProvider);
+        expect(state.isActive, isTrue);
+        expect(state.transmitterStatus, TransmitterStatus.connected);
+        expect(tx2.isRunning, isTrue);
+      },
+    );
   });
 
   group('restart on settings changes', () {
@@ -293,11 +360,65 @@ void main() {
       await h.coordinator.start();
       await h.settings.updateSingle((s) => s.copyWith(highContrast: true));
       await h.settings.updateSingle((s) => s.copyWith(ggaEnabled: false));
+      await h.settings.updateSingle(
+        (s) => s.copyWith(frequencyIndex: TransmissionFrequencyPreset.oneHour),
+      );
+      await h.settings.updateSingle(
+        (s) => s.copyWith(networkIndex: NetworkPreset.hotspot),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 400));
 
       expect(h.transmitter.startCount, 1);
       expect(h.state.isActive, isTrue);
     });
+
+    test(
+      'restart during an in-flight start succeeds without aborting transmission',
+      () async {
+        final tx1 = FakeTransmitter()
+          ..startGate = Completer<void>()
+          ..failStartOnStop = true;
+        final tx2 = FakeTransmitter();
+        var created = 0;
+        final settingsNotifier = _MutableSettingsNotifier(
+          AppSettings.defaults(),
+        );
+        final container = ProviderContainer(
+          overrides: <Override>[
+            transmitterFactoryProvider.overrideWithValue(
+              (_) => created++ == 0 ? tx1 : tx2,
+            ),
+            positionStreamProvider.overrideWith(
+              (ref) => const Stream<GpsPosition>.empty(),
+            ),
+            appSettingsProvider.overrideWith(() => settingsNotifier),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(transmissionCoordinatorProvider, (_, _) {});
+
+        final coord = container.read(transmissionCoordinatorProvider.notifier);
+        final starting = coord.start();
+        await Future<void>.delayed(Duration.zero);
+
+        await settingsNotifier.updateSingle(
+          (s) => s.copyWith(socketPort: 10110),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        await starting;
+
+        expect(created, 2);
+        expect(tx2.isRunning, isTrue);
+        expect(
+          container.read(transmissionCoordinatorProvider).isActive,
+          isTrue,
+        );
+        expect(
+          container.read(transmissionCoordinatorProvider).transmitterStatus,
+          TransmitterStatus.connected,
+        );
+      },
+    );
 
     test('restarts once for a connection-relevant change', () async {
       final h = _harness();
@@ -350,6 +471,22 @@ void main() {
         await h.coordinator.start();
         h.transmitter.setRunning(false);
         h.transmitter.setStatus(TransmitterStatus.reconnecting);
+
+        await h.coordinator.verifyHealth();
+
+        expect(h.transmitter.startCount, 1);
+      },
+    );
+
+    test(
+      'leaves a connecting transmitter alone so an active handshake survives',
+      () async {
+        final h = _harness();
+        addTearDown(h.dispose);
+
+        await h.coordinator.start();
+        h.transmitter.setRunning(false);
+        h.transmitter.setStatus(TransmitterStatus.connecting);
 
         await h.coordinator.verifyHealth();
 
@@ -436,20 +573,90 @@ void main() {
     });
 
     test('serialises sends so a slow write cannot overlap', () async {
-      final h = _harness();
+      final gate = Completer<void>();
+      final fake = FakeTransmitter()..sendGate = gate;
+      final h = _harness(transmitter: fake);
       addTearDown(h.dispose);
 
       await h.coordinator.start();
-      h.positions.add(_gpsPosition());
-      h.positions.add(_gpsPosition());
-      h.positions.add(_gpsPosition());
+      await h.emitPosition(_gpsPosition());
+      // Two more observations arrive while the first write is still in flight;
+      // the single-slot queue keeps only the latest pending observation.
+      await h.emitPosition(_gpsPosition().copyWith(latitude: 49.0));
+      await h.emitPosition(_gpsPosition().copyWith(latitude: 50.0));
+
+      expect(fake.concurrentSends, 1);
+      gate.complete();
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      // Every observation is dispatched, one after the other, and none is lost
-      // because the queue holds one position at a time between awaits.
-      expect(h.transmitter.sent.length, 2);
-      expect(h.state.totalTxCount, 2);
+      expect(fake.maxConcurrentSends, 1);
+      // First fix (2 sentences) + latest queued fix (2 sentences) = 4 sentences.
+      expect(h.transmitter.sent.length, 4);
+      expect(h.state.totalTxCount, 4);
     });
+
+    test(
+      'drains a position queued for a new session while an old write finishes',
+      () async {
+        final tx1 = FakeTransmitter()..sendGate = Completer<void>();
+        final tx2 = FakeTransmitter();
+        var created = 0;
+        final positions = StreamController<GpsPosition>.broadcast();
+        final container = ProviderContainer(
+          overrides: <Override>[
+            transmitterFactoryProvider.overrideWithValue(
+              (_) => created++ == 0 ? tx1 : tx2,
+            ),
+            positionStreamProvider.overrideWith((ref) => positions.stream),
+            appSettingsProvider.overrideWith(
+              () => _MutableSettingsNotifier(AppSettings.defaults()),
+            ),
+          ],
+        );
+        addTearDown(() {
+          container.dispose();
+          positions.close();
+        });
+        container.listen(transmissionCoordinatorProvider, (_, _) {});
+
+        final coord = container.read(transmissionCoordinatorProvider.notifier);
+        await coord.start();
+        positions.add(_gpsPosition());
+        await Future<void>.delayed(Duration.zero);
+
+        await coord.stop();
+        await coord.start();
+        positions.add(_gpsPosition().copyWith(latitude: 49.0));
+        await Future<void>.delayed(Duration.zero);
+
+        tx1.sendGate!.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        expect(tx2.sent, hasLength(2));
+        expect(container.read(transmissionCoordinatorProvider).totalTxCount, 2);
+      },
+    );
+
+    test(
+      'counts and logs individual logical sentences when bundled into one write',
+      () async {
+        final h = _harness(
+          settings: AppSettings.defaults().copyWith(
+            sendInOneTransmission: true,
+          ),
+        );
+        addTearDown(h.dispose);
+
+        await h.coordinator.start();
+        await h.emitPosition();
+
+        // One bundled payload went on the wire...
+        expect(h.transmitter.sent, hasLength(1));
+        // ...containing 2 logical NMEA sentences counted and logged individually.
+        expect(h.state.totalTxCount, 2);
+        expect(h.container.read(sentenceLogProvider), hasLength(2));
+      },
+    );
 
     test('uses the TAIP encoder when the protocol is TAIP', () async {
       final h = _harness(

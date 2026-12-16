@@ -15,6 +15,24 @@ import '../repositories/settings_codec.dart';
 import '../repositories/settings_repository.dart';
 import '../services/location_service.dart';
 
+// ── Transmission active intent (acyclic bridge for LocationService) ───────────
+
+/// Tracks whether transmission is currently active so [rawPositionStreamProvider]
+/// can enable the Android foreground service / WakeLock and frequency-matched
+/// polling interval only while actively sharing position, without introducing a
+/// circular dependency with [TransmissionCoordinator].
+class TransmissionActiveIntentNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setActive(bool active) => state = active;
+}
+
+final transmissionActiveIntentProvider =
+    NotifierProvider<TransmissionActiveIntentNotifier, bool>(
+      TransmissionActiveIntentNotifier.new,
+    );
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 final settingsRepositoryProvider = FutureProvider<SettingsRepository>((
@@ -25,7 +43,7 @@ final settingsRepositoryProvider = FutureProvider<SettingsRepository>((
 
 final locationServiceProvider = Provider<LocationService>((ref) {
   final service = LocationService();
-  ref.onDispose(() => service.dispose());
+  ref.onDispose(service.dispose);
   return service;
 });
 
@@ -45,7 +63,13 @@ final settingsLoadErrorProvider = Provider<Object?>(
   (ref) => ref.watch(settingsRepositoryProvider).error,
 );
 
-/// Last persistence failure, surfaced by the settings screen.
+/// Whether stored settings JSON was corrupted and reset to defaults on load.
+final settingsRecoveredFromCorruptionProvider = Provider<bool>((ref) {
+  final repository = ref.watch(settingsRepositoryProvider).value;
+  return repository?.recoveredFromCorruption ?? false;
+});
+
+/// Last persistence failure, surfaced by the settings and profiles screens.
 class SettingsPersistenceErrorNotifier extends Notifier<String?> {
   @override
   String? build() => null;
@@ -63,62 +87,113 @@ final settingsPersistenceErrorProvider =
     );
 
 class AppSettingsNotifier extends Notifier<AppSettings> {
-  /// Kept outside `state` because a rebuild triggered by the repository
-  /// finishing its load must not discard an edit the user already made.
+  /// Kept outside `state` so edits made before [settingsRepositoryProvider]
+  /// resolves can be replayed cleanly onto the loaded document without
+  /// discarding either persisted settings (such as `passwordHash`) or the
+  /// user's early edit.
   AppSettings _current = AppSettings.defaults();
-  bool _userEdited = false;
+  final List<AppSettings Function(AppSettings)> _pendingEdits = [];
+  bool _hydrated = false;
 
   @override
   AppSettings build() {
-    final repository = ref.watch(settingsRepositoryProvider).value;
-    if (repository != null && !_userEdited) {
-      _current = repository.settings;
+    ref.listen(settingsRepositoryProvider, (_, next) {
+      final repo = next.value;
+      if (repo != null && !_hydrated) {
+        _hydrateFrom(repo, notifyState: true);
+      }
+    });
+
+    final repository = ref.read(settingsRepositoryProvider).value;
+    if (repository != null && !_hydrated) {
+      _hydrateFrom(repository, notifyState: false);
     }
     return _current;
   }
 
+  void _hydrateFrom(
+    SettingsRepository repository, {
+    required bool notifyState,
+  }) {
+    _hydrated = true;
+    var merged = repository.settings;
+    if (_pendingEdits.isNotEmpty) {
+      for (final edit in _pendingEdits) {
+        merged = edit(merged).sanitized();
+      }
+      _pendingEdits.clear();
+      _current = merged;
+      if (notifyState) state = merged;
+      unawaited(_persistTo(repository, merged));
+    } else {
+      _current = merged;
+      if (notifyState) state = merged;
+    }
+  }
+
   Future<void> updateSettings(AppSettings settings) =>
-      _apply(settings.sanitized());
+      _apply((_) => settings.sanitized());
 
   Future<void> updateSingle(AppSettings Function(AppSettings) setter) =>
-      _apply(setter(_current).sanitized());
+      _apply(setter);
 
   /// Restores defaults for settings *and* profiles, keeping both notifiers and
   /// storage in agreement.
   Future<void> resetToDefaults() async {
-    _userEdited = true;
-    _current = AppSettings.defaults();
-    state = _current;
+    _pendingEdits.clear();
+    final defaults = AppSettings.defaults();
+    _current = defaults;
+    state = defaults;
 
     final repository = ref.read(settingsRepositoryProvider).value;
     if (repository != null) {
+      _hydrated = true;
       try {
         await repository.reset();
+        if (!ref.mounted) return;
         ref.read(settingsPersistenceErrorProvider.notifier).clear();
       } catch (e) {
+        if (!ref.mounted) return;
         ref.read(settingsPersistenceErrorProvider.notifier).report(e);
       }
+      if (!ref.mounted) return;
+      // `repository.reset()` already cleared persisted profiles; only sync
+      // in-memory state here to avoid a duplicate write.
+      await ref
+          .read(connectionProfilesProvider.notifier)
+          .replaceAll(const [], persist: false);
+    } else {
+      _pendingEdits.add((_) => defaults);
+      await ref
+          .read(connectionProfilesProvider.notifier)
+          .replaceAll(const [], persist: true);
     }
-
-    ref.read(connectionProfilesProvider.notifier).replaceAll(const []);
   }
 
-  Future<void> _apply(AppSettings next) async {
-    _userEdited = true;
+  Future<void> _apply(AppSettings Function(AppSettings) transform) async {
+    final next = transform(_current).sanitized();
     _current = next;
     state = next;
-    await _persist();
+
+    final repository = ref.read(settingsRepositoryProvider).value;
+    if (repository == null) {
+      _pendingEdits.add(transform);
+      return;
+    }
+    _hydrated = true;
+    await _persistTo(repository, next);
   }
 
-  Future<void> _persist() async {
-    final repository = ref.read(settingsRepositoryProvider).value;
-    // Editing before the document is loaded is allowed; the value is kept in
-    // memory and written by the next save once the repository is available.
-    if (repository == null) return;
+  Future<void> _persistTo(
+    SettingsRepository repository,
+    AppSettings snapshot,
+  ) async {
     try {
-      await repository.saveSettings(_current);
+      await repository.saveSettings(snapshot);
+      if (!ref.mounted) return;
       ref.read(settingsPersistenceErrorProvider.notifier).clear();
     } catch (e) {
+      if (!ref.mounted) return;
       ref.read(settingsPersistenceErrorProvider.notifier).report(e);
     }
   }
@@ -131,40 +206,113 @@ final appSettingsProvider = NotifierProvider<AppSettingsNotifier, AppSettings>(
 // ── Connection profiles ───────────────────────────────────────────────────────
 
 class ConnectionProfilesNotifier extends Notifier<List<ConnectionProfile>> {
+  List<ConnectionProfile> _current = const [];
+  final List<List<ConnectionProfile> Function(List<ConnectionProfile>)>
+  _pendingEdits = [];
+  bool _hydrated = false;
+
   @override
   List<ConnectionProfile> build() {
-    final repository = ref.watch(settingsRepositoryProvider).value;
-    return repository?.connectionProfiles ?? const [];
+    ref.listen(settingsRepositoryProvider, (_, next) {
+      final repo = next.value;
+      if (repo != null && !_hydrated) {
+        _hydrateFrom(repo, notifyState: true);
+      }
+    });
+
+    final repository = ref.read(settingsRepositoryProvider).value;
+    if (repository != null && !_hydrated) {
+      _hydrateFrom(repository, notifyState: false);
+    }
+    return _current;
+  }
+
+  void _hydrateFrom(
+    SettingsRepository repository, {
+    required bool notifyState,
+  }) {
+    _hydrated = true;
+    var merged = repository.connectionProfiles;
+    if (_pendingEdits.isNotEmpty) {
+      for (final edit in _pendingEdits) {
+        merged = List<ConnectionProfile>.unmodifiable(edit(merged));
+      }
+      _pendingEdits.clear();
+      _current = merged;
+      if (notifyState) state = merged;
+      unawaited(_persistTo(repository, merged));
+    } else {
+      _current = merged;
+      if (notifyState) state = merged;
+    }
   }
 
   Future<void> saveProfile(ConnectionProfile profile) async {
-    final next = List<ConnectionProfile>.from(state);
-    final index = next.indexWhere((p) => p.id == profile.id);
-    if (index >= 0) {
-      next[index] = profile;
-    } else {
-      next.add(profile);
-    }
-    await replaceAll(next);
+    await _apply((profiles) {
+      final next = List<ConnectionProfile>.from(profiles);
+      final index = next.indexWhere((p) => p.id == profile.id);
+      if (index >= 0) {
+        next[index] = profile;
+      } else {
+        next.add(profile);
+      }
+      return next;
+    });
   }
 
   Future<void> deleteProfile(String id) async {
-    await replaceAll(state.where((p) => p.id != id).toList());
+    await _apply((profiles) => profiles.where((p) => p.id != id).toList());
   }
 
   Future<void> replaceAll(
     List<ConnectionProfile> profiles, {
     bool persist = true,
   }) async {
-    state = List<ConnectionProfile>.unmodifiable(profiles);
-    if (!persist) return;
+    final snapshot = List<ConnectionProfile>.unmodifiable(profiles);
+    _current = snapshot;
+    state = snapshot;
+    if (!persist) {
+      _pendingEdits.clear();
+      return;
+    }
 
     final repository = ref.read(settingsRepositoryProvider).value;
-    if (repository == null) return;
+    if (repository == null) {
+      _pendingEdits
+        ..clear()
+        ..add((_) => snapshot);
+      return;
+    }
+    _hydrated = true;
+    await _persistTo(repository, snapshot);
+  }
+
+  Future<void> _apply(
+    List<ConnectionProfile> Function(List<ConnectionProfile>) transform,
+  ) async {
+    final next = List<ConnectionProfile>.unmodifiable(transform(_current));
+    _current = next;
+    state = next;
+
+    final repository = ref.read(settingsRepositoryProvider).value;
+    if (repository == null) {
+      _pendingEdits.add(transform);
+      return;
+    }
+    _hydrated = true;
+    await _persistTo(repository, next);
+  }
+
+  Future<void> _persistTo(
+    SettingsRepository repository,
+    List<ConnectionProfile> snapshot,
+  ) async {
     try {
-      await repository.saveConnectionProfiles(state);
+      await repository.saveConnectionProfiles(snapshot);
+      if (!ref.mounted) return;
       ref.read(settingsPersistenceErrorProvider.notifier).clear();
     } catch (e) {
+      if (!ref.mounted) return;
       ref.read(settingsPersistenceErrorProvider.notifier).report(e);
     }
   }
@@ -184,26 +332,50 @@ final connectionProfilesProvider =
 /// [LocationUnavailableError] values on the provider itself, so consumers can
 /// distinguish "no permission" from "no fix yet" without shared mutable state.
 final rawPositionStreamProvider = StreamProvider<GpsPosition>((ref) async* {
+  final loadState = ref.watch(settingsLoadStateProvider);
+  if (loadState == SettingsLoadState.loading) {
+    // Wait for persisted settings before configuring platform location so we
+    // do not start with defaults and immediately tear down and restart GPS.
+    return;
+  }
+
   final locationService = ref.watch(locationServiceProvider);
   final accuracyPreset = ref.watch(
     appSettingsProvider.select((s) => s.accuracyIndex),
   );
-  final background = ref.watch(
+  final operateInBackground = ref.watch(
     appSettingsProvider.select((s) => s.operateInBackground),
   );
+  final isTransmitting = ref.watch(transmissionActiveIntentProvider);
+  final frequencyIndex = ref.watch(
+    appSettingsProvider.select((s) => s.frequencyIndex),
+  );
 
-  if (!await locationService.checkAndRequestPermission(
-    background: background,
-  )) {
-    throw const LocationPermissionDeniedError();
+  // Only keep the Android foreground service / WakeLock and iOS background
+  // indicator active while transmission is actually running.
+  final effectiveBackground = operateInBackground && isTransmitting;
+  final intervalDuration = isTransmitting
+      ? TransmissionFrequencyPreset.fromIndex(frequencyIndex)
+      : const Duration(seconds: 1);
+
+  final permissionStatus = await locationService
+      .checkAndRequestPermissionStatus(background: effectiveBackground);
+  if (permissionStatus != LocationPermissionResult.granted) {
+    throw LocationPermissionDeniedError(
+      isPermanent: permissionStatus == LocationPermissionResult.deniedForever,
+    );
   }
   if (!await locationService.isLocationServiceEnabled()) {
     throw const LocationUnavailableError();
   }
+  if (effectiveBackground) {
+    await locationService.requestNotificationPermissionIfNeeded();
+  }
 
   await for (final position in locationService.getPositionStream(
     accuracyPreset: accuracyPreset,
-    background: background,
+    background: effectiveBackground,
+    intervalDuration: intervalDuration,
   )) {
     final mapped = mapPlatformPosition(position);
     // Unusable samples (non-finite or out-of-range) are dropped rather than
@@ -238,7 +410,9 @@ final positionStreamProvider = StreamProvider<GpsPosition>((ref) {
 
   ref.listen(rawPositionStreamProvider, (_, next) {
     next.whenData((position) {
-      if (throttle.shouldEmit(position)) controller.add(position);
+      if (!controller.isClosed && throttle.shouldEmit(position)) {
+        controller.add(position);
+      }
     });
   });
 
@@ -290,10 +464,10 @@ final networkInfoProvider = FutureProvider<NetworkInfo>((ref) async {
 
   String? hotspotIp;
   String? hotspotSubnet;
-  bool isHotspot = false;
+  var isHotspot = false;
 
   if (wifiIp != null) {
-    isHotspot = _isHotspotIp(wifiIp);
+    isHotspot = isKnownHotspotIp(wifiIp);
     if (isHotspot) {
       hotspotIp = wifiIp;
       final parts = wifiIp.split('.');
@@ -303,8 +477,7 @@ final networkInfoProvider = FutureProvider<NetworkInfo>((ref) async {
     }
   }
 
-  // Attempt to get cellular IP via getWifiBSSID fallback is not reliable;
-  // left as null until a platform channel is available.
+  // Cellular IP is not exposed by network_info_plus; left null.
   return NetworkInfo(
     wifiIp: isHotspot ? null : wifiIp,
     cellularIp: null,
@@ -314,8 +487,11 @@ final networkInfoProvider = FutureProvider<NetworkInfo>((ref) async {
   );
 });
 
-bool _isHotspotIp(String ip) {
-  return ip.startsWith('192.168.43.') ||
-      ip.startsWith('172.20.') ||
-      ip.startsWith('100.64.');
+/// Recognises standard mobile hotspot interface prefixes without falsely
+/// classifying corporate `172.20.x.x` LANs or RFC 6598 (`100.64.x.x` /
+/// Tailscale) networks as phone hotspots.
+bool isKnownHotspotIp(String ip) {
+  // Android legacy hotspot (`192.168.43.x`) and iOS Personal Hotspot
+  // (`172.20.10.x`).
+  return ip.startsWith('192.168.43.') || ip.startsWith('172.20.10.');
 }

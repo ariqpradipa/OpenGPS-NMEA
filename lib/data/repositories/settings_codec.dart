@@ -1,14 +1,17 @@
 import 'dart:math' as math;
 
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/validators.dart';
 import '../../domain/models/app_settings.dart';
+import '../../domain/protocols/taip/taip_builder.dart';
 
 /// Encodes and decodes [AppSettings] as a single versioned document.
 ///
 /// Decoding is intentionally tolerant: every field falls back to the current
 /// default when it is missing or has the wrong type, so an older document, a
 /// partially written one, or a value from a future version cannot make the app
-/// unusable. The decode layer is also where out-of-range presets are clamped.
+/// unusable. The decode layer is also where out-of-range presets and malformed
+/// addresses are clamped or repaired.
 abstract class SettingsCodec {
   SettingsCodec._();
 
@@ -135,13 +138,15 @@ abstract class SettingsCodec {
   }
 }
 
-/// Clamps persisted values into ranges the app can actually operate on.
+/// Clamps and repairs persisted values into ranges the app can actually
+/// operate on.
 extension AppSettingsSanitizer on AppSettings {
-  /// Returns a copy with presets, ports and thresholds inside their valid
-  /// ranges.
+  /// Returns a copy with presets, ports, thresholds, and network endpoints
+  /// inside their valid ranges.
   ///
   /// Storage is not trusted: a corrupted or downgraded document must not be
-  /// able to select a non-existent transport or an impossible port.
+  /// able to select a non-existent transport, impossible port, or malformed
+  /// endpoint.
   AppSettings sanitized() {
     return copyWith(
       protocolIndex: protocolIndex.clamp(0, 1),
@@ -154,6 +159,10 @@ extension AppSettingsSanitizer on AppSettings {
       socketPort: _clampPort(socketPort),
       websocketPort: _clampPort(websocketPort),
       staticThresholdMeters: _clampThreshold(staticThresholdMeters),
+      targetIpAddress: _sanitizeHostOrIp(targetIpAddress),
+      multicastGroupAddress: _sanitizeMulticast(multicastGroupAddress),
+      websocketUrl: _sanitizeWebSocketUrl(websocketUrl),
+      taipDeviceId: _sanitizeTaipId(taipDeviceId),
     );
   }
 
@@ -164,5 +173,30 @@ extension AppSettingsSanitizer on AppSettings {
       return DefaultSettings.staticThresholdMeters;
     }
     return math.min(value, 10000);
+  }
+
+  static String _sanitizeHostOrIp(String value) {
+    final trimmed = value.trim();
+    if (validateHostOrIp(trimmed) == null) return trimmed;
+    return DefaultSettings.defaultTargetIpAddress;
+  }
+
+  static String _sanitizeMulticast(String value) {
+    final trimmed = value.trim();
+    if (validateMulticastAddress(trimmed) == null) return trimmed;
+    return DefaultSettings.defaultMulticastAddress;
+  }
+
+  static String? _sanitizeWebSocketUrl(String? value) {
+    if (value == null) return null;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    return validateWebSocketUrl(trimmed) == null ? trimmed : null;
+  }
+
+  static String _sanitizeTaipId(String value) {
+    final trimmed = value.trim();
+    if (validateTaipDeviceId(trimmed) == null) return trimmed;
+    return TaipBuilder.normaliseDeviceId(trimmed);
   }
 }

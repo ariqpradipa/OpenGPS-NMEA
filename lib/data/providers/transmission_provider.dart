@@ -40,11 +40,11 @@ class TransmissionState {
 
   final int clientCount;
 
-  /// Frames the transport accepted for delivery, locally.
+  /// Logical sentences the transport accepted for delivery, locally.
   final int totalTxCount;
 
-  /// Frames that were produced but not accepted (no recipients, not ready or
-  /// write failure).
+  /// Logical sentences that were produced but not accepted (no recipients,
+  /// not ready or write failure).
   final int undeliveredCount;
 
   final String? error;
@@ -94,7 +94,7 @@ class TransmissionState {
 
 const int _maxLogEntries = 50;
 
-/// Rolling log of the last [_maxLogEntries] transmitted frames.
+/// Rolling log of the last [_maxLogEntries] transmitted sentences.
 class SentenceLogNotifier extends Notifier<List<SentenceLogEntry>> {
   @override
   List<SentenceLogEntry> build() => [];
@@ -134,7 +134,8 @@ final sentenceLogProvider =
 ///   restart can never bring transmission back.
 /// * Every session gets a generation number. Async continuations check it and
 ///   bail out when a newer session exists, which keeps late socket connects,
-///   delayed starts and stale stream events from touching current state.
+///   delayed starts, slow stops, and stale stream events from touching current
+///   state.
 /// * Sends are serialised and bounded to the newest observation: at most one
 ///   write is in flight and at most one position waits behind it.
 class TransmissionCoordinator extends Notifier<TransmissionState> {
@@ -181,6 +182,7 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
   Future<void> start() async {
     if (_desiredRunning) return;
     _desiredRunning = true;
+    ref.read(transmissionActiveIntentProvider.notifier).setActive(true);
     await _startSession();
   }
 
@@ -190,14 +192,21 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
     _restartDebounce?.cancel();
     _restartDebounce = null;
     _pendingPosition = null;
-    _generation++;
+    final stopGeneration = ++_generation;
+
+    ref.read(transmissionActiveIntentProvider.notifier).setActive(false);
 
     await _teardown();
-    state = const TransmissionState();
+    // Guard against a subsequent `start()` that ran while `_teardown()` was
+    // awaiting `transmitter.stop()`: never wipe the new active session's state.
+    if (ref.mounted && stopGeneration == _generation) {
+      state = const TransmissionState();
+    }
   }
 
   /// Called from [AppLifecycleState.resumed]. Restarts only when the
-  /// transmitter is genuinely dead; a reconnect in progress keeps its backoff.
+  /// transmitter is genuinely dead; an active connect or reconnect keeps its
+  /// in-flight handshake/backoff.
   Future<void> verifyHealth() async {
     if (!_desiredRunning) return;
     final tx = _transmitter;
@@ -205,7 +214,9 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
       await _startSession();
       return;
     }
-    if (!tx.isRunning && tx.status != TransmitterStatus.reconnecting) {
+    if (!tx.isRunning &&
+        tx.status != TransmitterStatus.reconnecting &&
+        tx.status != TransmitterStatus.connecting) {
       await _restart();
     }
   }
@@ -222,7 +233,7 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
         settings.connectionMethodIndex,
       );
     } catch (e) {
-      _failStart(describeTransmissionError(e), generation);
+      await _failStart(describeTransmissionError(e), generation);
       return;
     }
 
@@ -258,7 +269,7 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
       return;
     }
 
-    if (generation != _generation || !_desiredRunning) {
+    if (!ref.mounted || generation != _generation || !_desiredRunning) {
       // A stop (or a newer session) landed while start() was still running.
       // The transport may have finished binding after cleanup, so close it
       // here as well: the user's OFF must win over a late start.
@@ -275,8 +286,9 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
   }
 
   Future<void> _failStart(String message, int generation) async {
-    if (generation != _generation) return;
+    if (!ref.mounted || generation != _generation) return;
     _desiredRunning = false;
+    ref.read(transmissionActiveIntentProvider.notifier).setActive(false);
     state = state.copyWith(
       isActive: false,
       transmitterStatus: TransmitterStatus.error,
@@ -299,8 +311,12 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
 
   Future<void> _restart() async {
     if (!_desiredRunning) return;
+    // Bump generation BEFORE teardown so an in-flight `_startSession()` whose
+    // `start()` fails when `_teardown()` closes it does not invoke
+    // `_failStart()` and abort the restart.
+    final restartGeneration = ++_generation;
     await _teardown();
-    if (!_desiredRunning) return;
+    if (!_desiredRunning || restartGeneration != _generation) return;
     await _startSession();
   }
 
@@ -350,6 +366,11 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
       }
     } finally {
       _sending = false;
+      // If a newer generation queued a position while this generation's write
+      // was finishing, start draining it immediately instead of stranding it.
+      if (_pendingPosition != null && _desiredRunning) {
+        unawaited(_drain());
+      }
     }
   }
 
@@ -361,7 +382,9 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
     final List<String> messages;
     try {
       messages = settings.protocol == ProtocolType.taip
-          ? ref.read(taipBuilderProvider).buildAllEnabled(position, settings)
+          ? ref
+                .read(taipBuilderProvider)
+                .buildAllEnabled(position, settings, now: DateTime.now())
           : ref.read(nmeaBuilderProvider).buildAllEnabled(position, settings);
     } catch (e) {
       state = state.copyWith(error: 'Could not encode position: $e');
@@ -371,33 +394,59 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
     if (messages.isEmpty) return;
 
     final outcome = await transmitter.sendMultiple(messages);
-    if (generation != _generation || !_desiredRunning) return;
+    if (!ref.mounted || generation != _generation || !_desiredRunning) return;
+
+    final logicalFrames = _splitLogicalFrames(messages, settings.protocol);
+    final frameCount = logicalFrames.length;
 
     switch (outcome) {
       case SendOutcome.accepted:
-        ref.read(sentenceLogProvider.notifier).addAll(messages);
+        ref.read(sentenceLogProvider.notifier).addAll(logicalFrames);
         state = state.copyWith(
-          totalTxCount: state.totalTxCount + messages.length,
+          totalTxCount: state.totalTxCount + frameCount,
           lastTxTime: DateTime.now(),
           clearError: true,
         );
       case SendOutcome.noRecipients:
       case SendOutcome.notReady:
         state = state.copyWith(
-          undeliveredCount: state.undeliveredCount + messages.length,
+          undeliveredCount: state.undeliveredCount + frameCount,
         );
       case SendOutcome.failed:
         state = state.copyWith(
-          undeliveredCount: state.undeliveredCount + messages.length,
+          undeliveredCount: state.undeliveredCount + frameCount,
           error:
-              'Could not send ${messages.length} frame(s); '
+              'Could not send $frameCount frame(s); '
               'check the connection.',
         );
     }
   }
 
+  /// Splits bundled transmissions into individual logical sentences for
+  /// accurate logging and counting without altering what went on the wire.
+  static List<String> _splitLogicalFrames(
+    List<String> payloads,
+    ProtocolType protocol,
+  ) {
+    final frames = <String>[];
+    for (final payload in payloads) {
+      if (protocol == ProtocolType.taip) {
+        for (final match in RegExp(r'>[^<]+<').allMatches(payload)) {
+          frames.add(match.group(0)!);
+        }
+      } else {
+        for (final line in payload.split('\r\n')) {
+          final trimmed = line.trim();
+          if (trimmed.isNotEmpty) frames.add(trimmed);
+        }
+      }
+    }
+    return frames.isEmpty ? payloads : frames;
+  }
+
   /// Only connection-affecting changes require a transport restart. Toggling a
-  /// sentence, the theme or the display format must not drop the connection.
+  /// sentence, display format, update frequency, or network label must not
+  /// drop active connections.
   static bool _transportConfigChanged(AppSettings previous, AppSettings next) {
     return previous.connectionMethodIndex != next.connectionMethodIndex ||
         previous.socketPort != next.socketPort ||
@@ -405,10 +454,7 @@ class TransmissionCoordinator extends Notifier<TransmissionState> {
         previous.targetPort != next.targetPort ||
         previous.multicastGroupAddress != next.multicastGroupAddress ||
         previous.websocketPort != next.websocketPort ||
-        previous.websocketUrl != next.websocketUrl ||
-        previous.networkIndex != next.networkIndex ||
-        // The TCP server derives its idle timeout from the update frequency.
-        previous.frequencyIndex != next.frequencyIndex;
+        previous.websocketUrl != next.websocketUrl;
   }
 }
 

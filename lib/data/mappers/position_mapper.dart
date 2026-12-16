@@ -17,12 +17,13 @@ const double kMaxUsableAccuracyMeters = 500;
 ///
 /// Returns `null` when the sample cannot be trusted as a position at all
 /// (non-finite or out-of-range coordinates). Optional fields are reported as
-/// `null` when the platform flags them as unavailable, instead of leaking
-/// sentinel values such as `-1` into the protocol encoders.
+/// `null` when the platform flags them as unavailable or sends negative
+/// platform sentinels (such as CoreLocation's `-1.0` course or accuracy),
+/// instead of leaking sentinel values into the protocol encoders.
 ///
 /// A platform sample is *usable*, not proven to be a GNSS fix: `hasFix` only
-/// states that the horizontal accuracy is good enough to publish. `isMocked`
-/// is preserved so callers can label simulated locations.
+/// states that the horizontal accuracy is valid and good enough to publish.
+/// `isMocked` is preserved so callers can label simulated locations.
 GpsPosition? mapPlatformPosition(
   Position position, {
   double maxAccuracyMeters = kMaxUsableAccuracyMeters,
@@ -33,6 +34,13 @@ GpsPosition? mapPlatformPosition(
       !_isValidCoordinate(longitude, 180)) {
     return null;
   }
+
+  // Distinguish an omitted accuracy (`hasAccuracy == false`) from an explicit
+  // invalid-fix sentinel (`hasAccuracy == true` with negative or non-finite
+  // value, such as iOS `CLLocation.horizontalAccuracy == -1.0`).
+  final hasExplicitInvalidAccuracy =
+      position.hasAccuracy &&
+      (!position.accuracy.isFinite || position.accuracy < 0);
 
   final accuracy =
       position.hasAccuracy &&
@@ -46,7 +54,11 @@ GpsPosition? mapPlatformPosition(
       ? position.speed
       : null;
 
-  final heading = position.hasHeading && position.heading.isFinite
+  // On iOS `CLLocation.course` reports `-1.0` when stationary / unknown, and
+  // `geolocator_apple` forwards that key unconditionally (`hasHeading == true`).
+  // Reject negative values so `-1.0` is never wrapped into `359.0°`.
+  final heading =
+      position.hasHeading && position.heading.isFinite && position.heading >= 0
       ? normaliseHeading(position.heading)
       : null;
 
@@ -59,9 +71,12 @@ GpsPosition? mapPlatformPosition(
       ? position.verticalSpeed
       : null;
 
-  // Unknown accuracy is treated as usable: some platforms omit it for the
-  // first sample, and dropping that sample would delay the first fix.
-  final hasFix = accuracy == null || accuracy <= maxAccuracyMeters;
+  // Unknown accuracy (omitted by the platform) is treated as usable so the
+  // first sample is not dropped, whereas an explicit negative sentinel marks
+  // the location as invalid.
+  final hasFix =
+      !hasExplicitInvalidAccuracy &&
+      (accuracy == null || accuracy <= maxAccuracyMeters);
 
   return GpsPosition(
     latitude: latitude,
@@ -73,11 +88,15 @@ GpsPosition? mapPlatformPosition(
     timestamp: position.timestamp,
     hasFix: hasFix,
     verticalAccuracy:
-        position.hasAltitudeAccuracy && position.altitudeAccuracy.isFinite
+        position.hasAltitudeAccuracy &&
+            position.altitudeAccuracy.isFinite &&
+            position.altitudeAccuracy > 0
         ? position.altitudeAccuracy
         : null,
     headingAccuracy:
-        position.hasHeadingAccuracy && position.headingAccuracy.isFinite
+        position.hasHeadingAccuracy &&
+            position.headingAccuracy.isFinite &&
+            position.headingAccuracy >= 0
         ? position.headingAccuracy
         : null,
     verticalSpeed: verticalSpeed,

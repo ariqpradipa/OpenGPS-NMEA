@@ -80,6 +80,7 @@ void main() {
 
       final repo = await _repository();
       expect(repo.settings, AppSettings.defaults());
+      expect(repo.recoveredFromCorruption, isTrue);
     });
 
     test('tolerates a document with out-of-range values', () async {
@@ -154,6 +155,19 @@ void main() {
 
       final repo = await _repository();
       expect(repo.connectionProfiles, isEmpty);
+    });
+
+    test('skips one corrupted profile without discarding valid ones', () async {
+      SharedPreferences.setMockInitialValues({
+        SettingsKeys.connectionProfiles: jsonEncode([
+          _profile('valid-1').toJson(),
+          {'id': 'broken-missing-fields'},
+          _profile('valid-2').toJson(),
+        ]),
+      });
+
+      final repo = await _repository();
+      expect(repo.connectionProfiles.map((p) => p.id), ['valid-1', 'valid-2']);
     });
   });
 

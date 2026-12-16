@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -19,6 +20,8 @@ class SettingsRepository {
 
   final SharedPreferences _prefs;
   AppSettings _settings;
+  bool _recoveredFromCorruption = false;
+  Future<void> _writeChain = Future<void>.value();
 
   /// Key holding the whole settings document.
   static const String settingsKey = 'settings';
@@ -39,17 +42,25 @@ class SettingsRepository {
   /// The settings currently persisted (or migrated) in this repository.
   AppSettings get settings => _settings;
 
+  /// Whether stored settings JSON was unreadable and fell back to defaults.
+  bool get recoveredFromCorruption => _recoveredFromCorruption;
+
   /// Persists [settings] as a single document.
   ///
-  /// Throws [StateError] when the platform reports a failed write, so callers
-  /// can surface it instead of silently losing the change.
-  Future<void> saveSettings(AppSettings settings) async {
-    final encoded = jsonEncode(SettingsCodec.encode(settings));
-    final written = await _prefs.setString(settingsKey, encoded);
-    if (!written) {
-      throw StateError('Could not persist settings');
-    }
-    _settings = settings;
+  /// Writes are serialised so out-of-order async completions cannot overwrite
+  /// newer values in storage or in [_settings]. Throws [StateError] when the
+  /// platform reports a failed write.
+  Future<void> saveSettings(AppSettings settings) {
+    final sanitized = settings.sanitized();
+    return _enqueueWrite(() async {
+      final encoded = jsonEncode(SettingsCodec.encode(sanitized));
+      final written = await _prefs.setString(settingsKey, encoded);
+      if (!written) {
+        throw StateError('Could not persist settings');
+      }
+      _settings = sanitized;
+      _recoveredFromCorruption = false;
+    });
   }
 
   // ── Connection profiles ───────────────────────────────────────────────────
@@ -60,25 +71,36 @@ class SettingsRepository {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(ConnectionProfile.fromJson)
-          .toList(growable: false);
+      final profiles = <ConnectionProfile>[];
+      for (final entry in decoded) {
+        if (entry is! Map) continue;
+        try {
+          profiles.add(
+            ConnectionProfile.fromJson(Map<String, dynamic>.from(entry)),
+          );
+        } catch (e) {
+          debugPrint('[SettingsRepository] Skipping malformed profile: $e');
+        }
+      }
+      return List<ConnectionProfile>.unmodifiable(profiles);
     } catch (e) {
       debugPrint('[SettingsRepository] Failed to decode profiles: $e');
       return const [];
     }
   }
 
-  Future<void> saveConnectionProfiles(List<ConnectionProfile> profiles) async {
-    final encoded = jsonEncode(profiles.map((p) => p.toJson()).toList());
-    final written = await _prefs.setString(
-      SettingsKeys.connectionProfiles,
-      encoded,
-    );
-    if (!written) {
-      throw StateError('Could not persist connection profiles');
-    }
+  Future<void> saveConnectionProfiles(List<ConnectionProfile> profiles) {
+    final snapshot = List<ConnectionProfile>.unmodifiable(profiles);
+    return _enqueueWrite(() async {
+      final encoded = jsonEncode(snapshot.map((p) => p.toJson()).toList());
+      final written = await _prefs.setString(
+        SettingsKeys.connectionProfiles,
+        encoded,
+      );
+      if (!written) {
+        throw StateError('Could not persist connection profiles');
+      }
+    });
   }
 
   // ── Reset ─────────────────────────────────────────────────────────────────
@@ -90,12 +112,28 @@ class SettingsRepository {
   }
 
   /// Removes all persisted state, including the legacy keys.
-  Future<void> clearAll() async {
-    await _prefs.clear();
-    _settings = AppSettings.defaults();
+  Future<void> clearAll() {
+    return _enqueueWrite(() async {
+      await _prefs.clear();
+      _settings = AppSettings.defaults();
+      _recoveredFromCorruption = false;
+    });
   }
 
   // ── Internals ─────────────────────────────────────────────────────────────
+
+  Future<void> _enqueueWrite(Future<void> Function() task) {
+    final completer = Completer<void>();
+    _writeChain = _writeChain.catchError((Object _) {}).then((_) async {
+      try {
+        await task();
+        completer.complete();
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   Future<void> _loadOrMigrate() async {
     final raw = _prefs.getString(settingsKey);
@@ -109,12 +147,19 @@ class SettingsRepository {
         '[SettingsRepository] Stored settings were unreadable; '
         'falling back to defaults',
       );
+      _recoveredFromCorruption = true;
       _settings = AppSettings.defaults();
       return;
     }
 
-    // No document yet: import the per-key layout from earlier versions.
+    // No document yet: import the per-key layout from earlier versions if any
+    // legacy keys exist.
     final legacy = _readLegacyValues();
+    if (legacy.isEmpty) {
+      _settings = AppSettings.defaults();
+      return;
+    }
+
     _settings = SettingsCodec.decode(legacy);
     try {
       await saveSettings(_settings);
@@ -139,7 +184,9 @@ class SettingsRepository {
       if (key == settingsKey || key == SettingsKeys.connectionProfiles) {
         continue;
       }
-      await _prefs.remove(key);
+      if (_prefs.containsKey(key)) {
+        await _prefs.remove(key);
+      }
     }
   }
 
