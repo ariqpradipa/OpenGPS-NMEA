@@ -100,7 +100,7 @@ void main() {
     test('produces the documented PV layout and checksum', () {
       expect(
         builder.buildPv(_referencePosition(), _settings()),
-        '>RPV43162+4843262+0170045001508410;ID=D001;*04<',
+        '>RPV43162+4843262+0170045001508412;ID=D001;*06<',
       );
     });
 
@@ -126,25 +126,46 @@ void main() {
           _referencePosition().copyWith(heading: 359.7),
           _settings(),
         ),
-        contains('+0170045001500010'),
+        contains('+0170045001500012'),
       );
       expect(
         builder.buildPv(
           _referencePosition().copyWith(heading: -10),
           _settings(),
         ),
-        contains('+0170045001535010'),
+        contains('+0170045001535012'),
       );
     });
 
-    test('reports no-fix as source 9 with the stale age digit', () {
+    test('reports no-fix as source 9 with unavailable age digit 0', () {
       expect(
         builder.buildPv(
           _referencePosition().copyWith(hasFix: false),
           _settings(),
         ),
-        '>RPV43162+4843262+0170045001508499;ID=D001;*05<',
+        '>RPV43162+4843262+0170045001508490;ID=D001;*0C<',
       );
+    });
+
+    test('reports age 1 when observation is 10 seconds or older', () {
+      final pos = _referencePosition();
+      final frame = builder.buildPv(
+        pos,
+        _settings(),
+        now: pos.timestamp.add(const Duration(seconds: 15)),
+      );
+      expect(frame, contains('01508411;ID=D001;'));
+    });
+
+    test('handles non-finite speed and heading safely', () {
+      final frame = builder.buildPv(
+        _referencePosition().copyWith(
+          speed: double.nan,
+          heading: double.infinity,
+        ),
+        _settings(),
+      );
+      expect(frame, contains('+0170045000000012'));
     });
 
     test('uses the normalised device ID', () {
@@ -159,7 +180,7 @@ void main() {
   group('buildAl', () {
     test('produces the documented 17 character payload', () {
       final frame = builder.buildAl(_referencePosition(), _settings());
-      expect(frame, '>RAL43162+0159+0210;ID=D001;*32<');
+      expect(frame, '>RAL43162+0159+0212;ID=D001;*30<');
       final payload = frame.substring(2, frame.indexOf(';ID='));
       expect(payload, hasLength(17));
     });
@@ -226,6 +247,23 @@ void main() {
         _settings().copyWith(taipPvEnabled: true, taipAlEnabled: true),
       );
       expect(results, hasLength(2));
+    });
+
+    test('bundles frames when sendInOneTransmission is enabled', () {
+      final results = builder.buildAllEnabled(
+        _referencePosition(),
+        _settings().copyWith(
+          taipPvEnabled: true,
+          taipAlEnabled: true,
+          sendInOneTransmission: true,
+        ),
+      );
+      expect(results, hasLength(1));
+      expect(
+        results.single,
+        '>RPV43162+4843262+0170045001508412;ID=D001;*06<'
+        '>RAL43162+0159+0212;ID=D001;*30<',
+      );
     });
 
     test('returns empty when both toggles are off', () {

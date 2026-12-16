@@ -31,7 +31,9 @@ class NmeaBuilder {
     final time = nmeaTimeField(pos.timestamp, withMilliseconds: true);
     final lat = nmeaLatToField(pos.latitude);
     final lon = nmeaLonToField(pos.longitude);
-    final alt = pos.altitude?.toStringAsFixed(1) ?? '';
+    final alt = pos.altitude != null && pos.altitude!.isFinite
+        ? pos.altitude!.toStringAsFixed(1)
+        : '';
     return buildNmeaSentence(
       'GP',
       'GGA',
@@ -67,7 +69,7 @@ class NmeaBuilder {
   /// unknown on a phone, so their fields stay empty instead of being invented.
   String buildHdg(GpsPosition pos, AppSettings settings) {
     final heading = pos.heading;
-    if (heading == null) return '';
+    if (heading == null || !heading.isFinite) return '';
     final headingStr = _formatCourse(heading);
     return buildNmeaSentence('HC', 'HDG', '$headingStr,,,,');
   }
@@ -77,7 +79,7 @@ class NmeaBuilder {
   /// Reports the GNSS course over ground; see the class documentation.
   String buildHdm(GpsPosition pos, AppSettings settings) {
     final heading = pos.heading;
-    if (heading == null) return '';
+    if (heading == null || !heading.isFinite) return '';
     return buildNmeaSentence('GP', 'HDM', '${_formatCourse(heading)},M');
   }
 
@@ -86,7 +88,7 @@ class NmeaBuilder {
   /// Reports the GNSS course over ground; see the class documentation.
   String buildHdt(GpsPosition pos, AppSettings settings) {
     final heading = pos.heading;
-    if (heading == null) return '';
+    if (heading == null || !heading.isFinite) return '';
     return buildNmeaSentence('GP', 'HDT', '${_formatCourse(heading)},T');
   }
 
@@ -100,8 +102,12 @@ class NmeaBuilder {
     final time = nmeaTimeField(pos.timestamp, withMilliseconds: true);
     final lat = nmeaLatToField(pos.latitude);
     final lon = nmeaLonToField(pos.longitude);
-    final speed = pos.speed == null ? '' : knotsToNmeaSpeed(pos.speed!);
-    final track = pos.heading == null ? '' : _formatCourse(pos.heading!);
+    final speed = _validSpeed(pos.speed) == null
+        ? ''
+        : knotsToNmeaSpeed(pos.speed!);
+    final track = pos.heading != null && pos.heading!.isFinite
+        ? _formatCourse(pos.heading!)
+        : '';
     final date = nmeaDateField(pos.timestamp);
     return buildNmeaSentence(
       'GP',
@@ -113,9 +119,12 @@ class NmeaBuilder {
   /// `$GPVTG` — Track Made Good and Ground Speed.
   String buildVtg(GpsPosition pos, AppSettings settings) {
     if (!pos.hasFix) return '';
-    final track = pos.heading == null ? '' : _formatCourse(pos.heading!);
-    final speedKnots = pos.speed == null ? '' : knotsToNmeaSpeed(pos.speed!);
-    final speedKm = pos.speed == null ? '' : kmPerHourToNmeaSpeed(pos.speed!);
+    final track = pos.heading != null && pos.heading!.isFinite
+        ? _formatCourse(pos.heading!)
+        : '';
+    final validSpeed = _validSpeed(pos.speed);
+    final speedKnots = validSpeed == null ? '' : knotsToNmeaSpeed(validSpeed);
+    final speedKm = validSpeed == null ? '' : kmPerHourToNmeaSpeed(validSpeed);
     return buildNmeaSentence(
       'GP',
       'VTG',
@@ -131,7 +140,7 @@ class NmeaBuilder {
     final time = nmeaTimeField(utc);
     final day = utc.day.toString().padLeft(2, '0');
     final month = utc.month.toString().padLeft(2, '0');
-    final year = utc.year.toString();
+    final year = utc.year.toString().padLeft(4, '0');
     return buildNmeaSentence('GP', 'ZDA', '$time,$day,$month,$year,00,00');
   }
 
@@ -139,20 +148,23 @@ class NmeaBuilder {
 
   /// `$PASHR` — Attitude Data (Ashtech-compatible).
   ///
-  /// Simulated: roll, pitch, heave and the accuracy figures are not measured
-  /// and are reported as zero. The sentence is skipped when there is no
-  /// course, because the heading field would otherwise be invented.
+  /// Simulated: roll (`-0.0`), pitch (`-0.0`), heave (`0.0`), roll/pitch
+  /// accuracy (`3.14159`), heading accuracy (`0.0`), and status (`0`) are
+  /// fixed constants because phones do not supply calibrated vessel attitude.
+  /// The sentence is skipped when there is no finite course.
   String buildPashr(GpsPosition pos, AppSettings settings) {
-    if (pos.heading == null) return '';
+    final rawHeading = pos.heading;
+    if (rawHeading == null || !rawHeading.isFinite) return '';
     final utc = pos.timestamp.toUtc();
     final time = nmeaTimeField(utc, withMilliseconds: true);
-    final heading = _formatCourse(pos.heading!);
+    final heading = _formatCourse(rawHeading);
     final tOrM = settings.trueNorth ? 'T' : 'M';
     // PASHR is proprietary: the identifier is `$PASHR`, not `$GPPASHR`.
-    final body =
-        'PASHR,$time,$heading,$tOrM,'
-        '-0.0,-0.0,0.0,3.14159,3.14159,0.0,0';
-    return '\$$body*${formatNmeaChecksum(nmeaChecksum(body))}\r\n';
+    return buildNmeaSentence(
+      '',
+      'PASHR',
+      '$time,$heading,$tOrM,-0.0,-0.0,0.0,3.14159,3.14159,0.0,0',
+    );
   }
 
   /// `$GPTXT` — Text Transmission.
@@ -223,8 +235,16 @@ class NmeaBuilder {
     return count;
   }
 
+  double? _validSpeed(double? speed) {
+    if (speed == null || !speed.isFinite || speed < 0) return null;
+    return speed;
+  }
+
   /// Formats a course as one decimal place, normalised to `[0, 360)`.
   String _formatCourse(double course) {
+    if (!course.isFinite) {
+      throw ArgumentError.value(course, 'course', 'must be finite');
+    }
     var normalised = course % 360;
     if (normalised < 0) normalised += 360;
     // `360.0` is not a valid heading; wrap it back to `000.0`.

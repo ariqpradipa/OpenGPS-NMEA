@@ -29,6 +29,38 @@ void main() {
     });
   });
 
+  group('validateIpv4Address', () {
+    test('accepts IPv4 addresses', () {
+      expect(validateIpv4Address('192.168.1.255'), isNull);
+      expect(validateIpv4Address('255.255.255.255'), isNull);
+    });
+
+    test('rejects IPv6 and invalid addresses', () {
+      expect(validateIpv4Address('::1'), isNotNull);
+      expect(validateIpv4Address('ff02::1'), isNotNull);
+      expect(validateIpv4Address(''), isNotNull);
+    });
+  });
+
+  group('validateHostOrIp', () {
+    test('accepts IPv4, IPv6, and DNS hostnames', () {
+      expect(validateHostOrIp('192.168.1.10'), isNull);
+      expect(validateHostOrIp('::1'), isNull);
+      expect(validateHostOrIp('gps.local'), isNull);
+      expect(validateHostOrIp('relay-1.example.com'), isNull);
+    });
+
+    test('supports optional empty host when allowEmpty is true', () {
+      expect(validateHostOrIp('', allowEmpty: true), isNull);
+      expect(validateHostOrIp('', allowEmpty: false), isNotNull);
+    });
+
+    test('rejects invalid hostnames', () {
+      expect(validateHostOrIp('bad host'), isNotNull);
+      expect(validateHostOrIp('-invalid.example'), isNotNull);
+    });
+  });
+
   group('validatePort', () {
     test('returns null for valid ports', () {
       expect(validatePort('1'), isNull);
@@ -62,6 +94,10 @@ void main() {
       expect(validateMulticastAddress('192.168.1.1'), isNotNull);
     });
 
+    test('returns error for IPv6 multicast address', () {
+      expect(validateMulticastAddress('ff02::1'), isNotNull);
+    });
+
     test('returns error for invalid address', () {
       expect(validateMulticastAddress('not-an-ip'), isNotNull);
       expect(validateMulticastAddress(''), isNotNull);
@@ -71,6 +107,7 @@ void main() {
   group('validateWebSocketUrl', () {
     test('returns null for valid ws:// URL', () {
       expect(validateWebSocketUrl('ws://192.168.1.100:8080'), isNull);
+      expect(validateWebSocketUrl('WS://192.168.1.100:8080'), isNull);
     });
 
     test('returns null for valid wss:// URL', () {
@@ -88,6 +125,13 @@ void main() {
 
     test('returns error for bare URL without scheme', () {
       expect(validateWebSocketUrl('192.168.1.100:8080'), isNotNull);
+    });
+
+    test('returns error for URL without host or with whitespace', () {
+      expect(validateWebSocketUrl('ws://'), isNotNull);
+      expect(validateWebSocketUrl('ws:///path'), isNotNull);
+      expect(validateWebSocketUrl('ws://:8080'), isNotNull);
+      expect(validateWebSocketUrl('ws://host name:8080'), isNotNull);
     });
   });
 
@@ -113,6 +157,21 @@ void main() {
 
     test('returns error for an over-long ID', () {
       expect(validateTaipDeviceId('TOOLONGID'), isNotNull);
+    });
+  });
+
+  group('validateStaticThreshold', () {
+    test('accepts zero and positive finite values', () {
+      expect(validateStaticThreshold('0'), isNull);
+      expect(validateStaticThreshold('1.5'), isNull);
+    });
+
+    test('rejects negative, NaN, Infinity, and empty values', () {
+      expect(validateStaticThreshold('-1'), isNotNull);
+      expect(validateStaticThreshold('NaN'), isNotNull);
+      expect(validateStaticThreshold('Infinity'), isNotNull);
+      expect(validateStaticThreshold('-Infinity'), isNotNull);
+      expect(validateStaticThreshold(''), isNotNull);
     });
   });
 }

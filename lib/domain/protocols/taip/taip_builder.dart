@@ -26,10 +26,14 @@ import '../../models/gps_position.dart';
 /// `AL` + time-of-day in seconds (5) + altitude in metres (5, signed) +
 /// vertical velocity in mph (3, signed) + source (1) + age (1).
 ///
+/// Age-of-data indicator follows the Trimble TAIP specification:
+/// * `2` = fresh (< 10 seconds old)
+/// * `1` = old (>= 10 seconds old)
+/// * `0` = not available / no fix
+///
 /// Protocol limitation: TAIP has no "empty" field, so a scalar that is
-/// genuinely unknown has to be encoded as zero. The `source` digit carries the
-/// validity of the fix (`9` = no fix / unknown) which is what a receiver uses
-/// to decide whether to trust the frame.
+/// genuinely unknown has to be encoded as zero. The `source` and `age` digits
+/// carry the validity of the fix (`source=9, age=0` = no fix / unavailable).
 class TaipBuilder {
   const TaipBuilder();
 
@@ -42,28 +46,45 @@ class TaipBuilder {
   /// Source digit used when there is no usable position fix.
   static const String sourceNoFix = '9';
 
-  /// Age-of-data digit reported for a fresh observation.
-  static const String ageFresh = '0';
+  /// Age-of-data digit for a fresh observation (< 10 seconds old).
+  static const String ageFresh = '2';
 
-  /// Age-of-data digit reported when the position is not current.
-  static const String ageStale = '9';
+  /// Age-of-data digit for an older observation (>= 10 seconds old).
+  static const String ageOld = '1';
+
+  /// Age-of-data digit when position data is unavailable / no fix.
+  static const String ageUnavailable = '0';
+
+  /// Threshold separating TAIP "fresh" (`2`) from "old" (`1`) fixes.
+  static const Duration freshFixMaxAge = Duration(seconds: 10);
 
   // ── Public API ──────────────────────────────────────────────────────────
 
   /// Builds a PV (Position/Velocity) TAIP message.
-  String buildPv(GpsPosition pos, AppSettings settings) {
+  ///
+  /// When [now] is provided, a valid fix older than [freshFixMaxAge] is marked
+  /// with [ageOld] (`1`) rather than [ageFresh] (`2`).
+  String buildPv(GpsPosition pos, AppSettings settings, {DateTime? now}) {
     final time = formatTaipTime(pos.timestamp);
     final lat = formatTaipLatitude(pos.latitude);
     final lon = formatTaipLongitude(pos.longitude);
+    final rawSpeed = pos.speed;
     final speed = _fixedNumber(
       _metersPerSecondToMph(
-        pos.speed == null || pos.speed! <= 0 ? null : pos.speed,
+        rawSpeed == null || !rawSpeed.isFinite || rawSpeed <= 0
+            ? null
+            : rawSpeed,
       ),
       3,
     );
-    final course = _fixedNumber(pos.heading ?? 0, 3, wrapDegrees: true);
+    final rawHeading = pos.heading;
+    final course = _fixedNumber(
+      rawHeading != null && rawHeading.isFinite ? rawHeading : 0,
+      3,
+      wrapDegrees: true,
+    );
     final source = pos.hasFix ? sourceFix3D : sourceNoFix;
-    final age = pos.hasFix ? ageFresh : ageStale;
+    final age = _ageCode(pos, now: now);
 
     return _wrapMessage(
       'PV$time$lat$lon$speed$course$source$age',
@@ -73,33 +94,49 @@ class TaipBuilder {
 
   /// Builds an AL (Altitude) TAIP message.
   ///
-  /// Returns an empty string when the observation has no altitude or no
+  /// Returns an empty string when the observation has no finite altitude or
   /// vertical velocity: TAIP requires both fields and has no way to express
   /// "unknown" without inventing a measurement.
-  String buildAl(GpsPosition pos, AppSettings settings) {
+  String buildAl(GpsPosition pos, AppSettings settings, {DateTime? now}) {
     final altitude = pos.altitude;
     final verticalSpeed = pos.verticalSpeed;
-    if (altitude == null || verticalSpeed == null) return '';
+    if (altitude == null ||
+        !altitude.isFinite ||
+        verticalSpeed == null ||
+        !verticalSpeed.isFinite) {
+      return '';
+    }
 
     final time = formatTaipTime(pos.timestamp);
     final alt = _signedFixedNumber(altitude, 4);
     final vvel = _signedFixedNumber(_metersPerSecondToMph(verticalSpeed), 2);
     final source = pos.hasFix ? sourceFix3D : sourceNoFix;
-    final age = pos.hasFix ? ageFresh : ageStale;
+    final age = _ageCode(pos, now: now);
 
     return _wrapMessage('AL$time$alt$vvel$source$age', settings.taipDeviceId);
   }
 
   /// Builds all enabled TAIP messages based on [AppSettings] toggles.
-  List<String> buildAllEnabled(GpsPosition pos, AppSettings settings) {
+  ///
+  /// When [AppSettings.sendInOneTransmission] is true, frames are concatenated
+  /// into a single element while preserving every `>R...<` frame boundary.
+  List<String> buildAllEnabled(
+    GpsPosition pos,
+    AppSettings settings, {
+    DateTime? now,
+  }) {
     final messages = <String>[];
     if (settings.taipPvEnabled) {
-      final pv = buildPv(pos, settings);
+      final pv = buildPv(pos, settings, now: now);
       if (pv.isNotEmpty) messages.add(pv);
     }
     if (settings.taipAlEnabled) {
-      final al = buildAl(pos, settings);
+      final al = buildAl(pos, settings, now: now);
       if (al.isNotEmpty) messages.add(al);
+    }
+    if (messages.isEmpty) return const [];
+    if (settings.sendInOneTransmission) {
+      return [messages.join()];
     }
     return messages;
   }
@@ -133,6 +170,14 @@ class TaipBuilder {
   }
 
   // ── Internals ────────────────────────────────────────────────────────────
+
+  String _ageCode(GpsPosition pos, {DateTime? now}) {
+    if (!pos.hasFix) return ageUnavailable;
+    if (now != null && now.difference(pos.timestamp) >= freshFixMaxAge) {
+      return ageOld;
+    }
+    return ageFresh;
+  }
 
   /// Wraps a payload as `>R<body>;ID=<id>;*<checksum><`.
   String _wrapMessage(String body, String deviceId) {
@@ -171,7 +216,7 @@ class TaipBuilder {
     }
 
     // Round the full value once so the fraction carries into the degrees.
-    final scale = 100000; // five decimal places
+    const scale = 100000; // five decimal places
     final total = (value.abs() * scale).round();
     final degrees = total ~/ scale;
     final fraction = total % scale;
@@ -188,6 +233,9 @@ class TaipBuilder {
     bool wrapDegrees = false,
     int max = 999,
   }) {
+    if (!value.isFinite) {
+      return '0'.padLeft(width, '0');
+    }
     var rounded = value.round();
     if (wrapDegrees) {
       rounded %= 360;
@@ -200,6 +248,9 @@ class TaipBuilder {
 
   /// Formats a signed magnitude as sign plus [digits] zero-padded digits.
   String _signedFixedNumber(double value, int digits) {
+    if (!value.isFinite) {
+      return '+${'0'.padLeft(digits, '0')}';
+    }
     final limit = _pow10(digits) - 1;
     var rounded = value.round();
     if (rounded > limit) rounded = limit;
@@ -219,7 +270,7 @@ class TaipBuilder {
   /// Converts m/s to mph. Returns zero for an unknown (null) value, which is
   /// the only representation TAIP offers for a missing scalar.
   static double _metersPerSecondToMph(double? metersPerSecond) {
-    if (metersPerSecond == null) return 0;
+    if (metersPerSecond == null || !metersPerSecond.isFinite) return 0;
     return metersPerSecond * 2.236936;
   }
 }

@@ -68,6 +68,18 @@ void main() {
       expect(verifyPassword('pässwörd🔐', hash), isTrue);
       expect(verifyPassword('passwörd🔐', hash), isFalse);
     });
+
+    test('rejects non-positive iterations and empty salt', () {
+      expect(() => hashPassword('secret', iterations: 0), throwsArgumentError);
+      expect(() => hashPassword('secret', iterations: -5), throwsArgumentError);
+      expect(() => hashPassword('secret', salt: const []), throwsArgumentError);
+    });
+
+    test('async helpers hash and verify on a worker isolate', () async {
+      final hash = await hashPasswordAsync('secret', iterations: 100);
+      expect(await verifyPasswordAsync('secret', hash), isTrue);
+      expect(await verifyPasswordAsync('wrong', hash), isFalse);
+    });
   });
 
   group('verifyPassword', () {

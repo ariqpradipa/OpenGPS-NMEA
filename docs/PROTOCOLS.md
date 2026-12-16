@@ -116,19 +116,20 @@ course (3) + source (1) + age (1) = **32 characters**.
 | Speed | miles per hour, rounded, 3 digits, clamped to `000`–`999` |
 | Course | whole degrees from true north, 3 digits, `360` wraps to `000` |
 | Source | `1` = 3D fix, `9` = no usable fix |
-| Age | `0` for a fresh observation, `9` when there is no fix |
+| Age | `2` = fresh (< 10 s old), `1` = old (>= 10 s old), `0` = not available / no fix |
 
 The operating system does not expose the fix dimension, so any usable fix is
-reported as `1` (3D). The app has no measurement of the data age, so `age` is
-always `0` for a current observation and `9` when there is no fix.
+reported as `1` (3D). The age digit follows the Trimble TAIP specification: `2`
+for observations newer than 10 seconds, `1` for older fixes, and `0` when there
+is no fix.
 
-`>RPV43162+4843262+0170045001508410;ID=D001;*04<`
+`>RPV43162+4843262+0170045001508412;ID=D001;*06<`
 
 Without a fix the payload keeps the last coordinates but reports
-`source=9, age=9`:
+`source=9, age=0`:
 
 ```
->RPV43162+4843262+0170045001508499;ID=D001;*05<
+>RPV43162+4843262+0170045001508490;ID=D001;*0C<
 ```
 
 ### AL — altitude
@@ -144,24 +145,26 @@ source (1) + age (1) = **17 characters**.
 | Source / age | as for PV |
 
 ```
->RAL43162+0159+0210;ID=D001;*32<
+>RAL43162+0159+0212;ID=D001;*30<
 ```
 
 AL is suppressed when altitude or vertical velocity is genuinely unknown: the
 message has no way to express "unknown" without inventing a measurement.
+Standard iOS (`CLLocation`) and most Android location providers do not report
+vertical velocity, so AL is only emitted when a provider supplies it.
 
 **Protocol limitation.** TAIP has no empty field, so a missing horizontal speed
-or course is encoded as `000`. The `source` digit is what tells a receiver
-whether the frame is usable.
+or course is encoded as `000`. The `source` and `age` digits are what tell a
+receiver whether the frame is usable.
 
 ### Reference vectors used by the tests
 
 | Frame | Purpose |
 |---|---|
-| `>RPV15714+3739438-1220384601512612;ID=1234;*7F<` | published Trimble example; anchors the checksum domain |
-| `>RPV43162+4843262+0170045001508410;ID=D001;*04<` | PV layout, device ID normalisation |
-| `>RAL43162+0159+0210;ID=D001;*32<` | AL layout |
-| `>RPV43162+4843262+0170045001508499;ID=D001;*05<` | no-fix source/age digits |
+| `>RPV15714+3739438-1220384601512612;ID=1234;*7F<` | published Trimble example; anchors the checksum domain and fresh fix/age (`12`) |
+| `>RPV43162+4843262+0170045001508412;ID=D001;*06<` | PV layout, device ID normalisation |
+| `>RAL43162+0159+0212;ID=D001;*30<` | AL layout |
+| `>RPV43162+4843262+0170045001508490;ID=D001;*0C<` | no-fix source/age digits (`90`) |
 
 ## Known limitations
 

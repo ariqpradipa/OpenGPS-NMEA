@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -29,16 +30,28 @@ const String passwordHashPrefix = 'pbkdf2\$sha256';
 /// phone. Raise it when devices get faster; [needsRehash] handles migration.
 const int passwordHashIterations = 120000;
 
+/// Upper bound on stored iteration counts accepted during verification so a
+/// corrupted hash cannot hang the app.
+const int _maxAcceptedIterations = 5000000;
+
 const int _saltLength = 16;
 const int _keyLength = 32;
 
 /// Derives a salted PBKDF2 hash for [password].
+///
+/// Throws [ArgumentError] when [iterations] is less than 1.
 String hashPassword(
   String password, {
   int iterations = passwordHashIterations,
   List<int>? salt,
 }) {
+  if (iterations < 1) {
+    throw ArgumentError.value(iterations, 'iterations', 'must be at least 1');
+  }
   final effectiveSalt = salt ?? _randomSalt();
+  if (effectiveSalt.isEmpty) {
+    throw ArgumentError.value(salt, 'salt', 'must not be empty');
+  }
   final key = _pbkdf2(
     utf8.encode(password),
     effectiveSalt,
@@ -49,6 +62,18 @@ String hashPassword(
   return '$passwordHashPrefix\$$iterations'
       '\$${base64Encode(effectiveSalt)}'
       '\$${base64Encode(key)}';
+}
+
+/// Offloads [hashPassword] onto a worker isolate so UI frames are not blocked
+/// during 120k PBKDF2 iterations.
+Future<String> hashPasswordAsync(
+  String password, {
+  int iterations = passwordHashIterations,
+  List<int>? salt,
+}) {
+  return Isolate.run(
+    () => hashPassword(password, iterations: iterations, salt: salt),
+  );
 }
 
 /// Verifies [plain] against a stored hash.
@@ -67,6 +92,11 @@ bool verifyPassword(String plain, String stored) {
     parsed.key.length,
   );
   return _constantTimeEquals(derived, parsed.key);
+}
+
+/// Offloads [verifyPassword] onto a worker isolate to keep the UI responsive.
+Future<bool> verifyPasswordAsync(String plain, String stored) {
+  return Isolate.run(() => verifyPassword(plain, stored));
 }
 
 /// Whether [stored] uses an outdated scheme or a lower iteration count.
@@ -147,7 +177,11 @@ class _ParsedHash {
       return null;
     }
     final iterations = int.tryParse(parts[2]);
-    if (iterations == null || iterations < 1) return null;
+    if (iterations == null ||
+        iterations < 1 ||
+        iterations > _maxAcceptedIterations) {
+      return null;
+    }
 
     try {
       final salt = base64Decode(parts[3]);

@@ -162,11 +162,17 @@ void main() {
       expect(_body(result), 'GPHDT,350.0,T');
     });
 
-    test('return empty when heading is unknown', () {
+    test('return empty when heading is unknown or non-finite', () {
       final pos = _referencePosition().copyWith(heading: null);
       expect(builder.buildHdg(pos, _allEnabled()), '');
       expect(builder.buildHdm(pos, _allEnabled()), '');
       expect(builder.buildHdt(pos, _allEnabled()), '');
+
+      final nanHeading = _referencePosition().copyWith(heading: double.nan);
+      expect(builder.buildHdg(nanHeading, _allEnabled()), '');
+      expect(builder.buildHdm(nanHeading, _allEnabled()), '');
+      expect(builder.buildHdt(nanHeading, _allEnabled()), '');
+      expect(builder.buildPashr(nanHeading, _allEnabled()), '');
     });
   });
 
@@ -190,13 +196,24 @@ void main() {
       expect(_body(result), contains(',150624,'));
     });
 
-    test('omits speed and course when they are unknown', () {
+    test('omits speed and course when they are unknown or non-finite', () {
       final result = builder.buildRmc(
         _referencePosition().copyWith(speed: null, heading: null),
         _allEnabled(),
       );
       expect(
         _body(result),
+        'GPRMC,115922.000,A,4825.9572,N,01700.2700,E,,,150624,,,A',
+      );
+      final nonFinite = builder.buildRmc(
+        _referencePosition().copyWith(
+          speed: double.nan,
+          heading: double.infinity,
+        ),
+        _allEnabled(),
+      );
+      expect(
+        _body(nonFinite),
         'GPRMC,115922.000,A,4825.9572,N,01700.2700,E,,,150624,,,A',
       );
     });

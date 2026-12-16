@@ -88,15 +88,15 @@ void main() {
 
     test('PV and AL match the documented frames', () {
       expect(taip.buildAllEnabled(_reference(), _settings()), [
-        '>RPV43162+4843262+0170045001508410;ID=D001;*04<',
-        '>RAL43162+0159+0210;ID=D001;*32<',
+        '>RPV43162+4843262+0170045001508412;ID=D001;*06<',
+        '>RAL43162+0159+0212;ID=D001;*30<',
       ]);
     });
 
-    test('a no-fix PV reports source 9 and age 9', () {
+    test('a no-fix PV reports source 9 and age 0', () {
       expect(
         taip.buildPv(_reference().copyWith(hasFix: false), _settings()),
-        '>RPV43162+4843262+0170045001508499;ID=D001;*05<',
+        '>RPV43162+4843262+0170045001508490;ID=D001;*0C<',
       );
     });
   });
