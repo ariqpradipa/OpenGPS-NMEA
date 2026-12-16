@@ -89,6 +89,10 @@ unlinked_spec.ds
 **/android/**/GeneratedPluginRegistrant.java
 **/android/key.properties
 *.jks
+*.keystore
+*.p12
+*.mobileprovision
+AuthKey_*.p8
 local.properties
 **/.cxx/
 

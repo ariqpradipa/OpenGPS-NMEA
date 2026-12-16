@@ -1,0 +1,6 @@
+# Copy this file to `android/key.properties` (ignored by git) for local signed
+# release builds. Never commit real credentials or keystore files.
+storeFile=release-keystore.jks
+storePassword=CHANGE_ME
+keyAlias=upload
+keyPassword=CHANGE_ME

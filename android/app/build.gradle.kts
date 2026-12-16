@@ -1,9 +1,57 @@
+import java.io.File
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing is loaded from `android/key.properties` (local) or
+// environment variables (CI). Neither is committed to git.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+
+fun signingProp(propKey: String, envKey: String): String? =
+    keystoreProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFilePath = signingProp("storeFile", "ANDROID_KEYSTORE_PATH")
+val releaseStorePassword = signingProp("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingProp("keyAlias", "ANDROID_KEY_ALIAS")
+val releaseKeyPassword = signingProp("keyPassword", "ANDROID_KEY_PASSWORD")
+
+val hasReleaseSigning =
+    releaseStoreFilePath != null &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+
+val requireReleaseSigning =
+    (project.findProperty("requireReleaseSigning") as String?)?.toBoolean() == true
+
+val releaseStoreFile: File? = releaseStoreFilePath?.let { path ->
+    val raw = File(path)
+    if (raw.isAbsolute) raw else rootProject.file(path)
+}
+
+if (requireReleaseSigning && (!hasReleaseSigning || releaseStoreFile?.exists() != true)) {
+    throw GradleException(
+        "Release signing is required (-PrequireReleaseSigning=true) but " +
+            "android/key.properties or ANDROID_KEYSTORE_* environment variables are missing " +
+            "or the keystore file does not exist.",
+    )
+}
+
+val configuredApplicationId =
+    (project.findProperty("applicationId") as String?)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ANDROID_APPLICATION_ID")?.takeIf { it.isNotBlank() }
+        ?: "com.example.opengps_nmea"
 
 android {
     namespace = "com.example.opengps_nmea"
@@ -20,21 +68,42 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.opengps_nmea"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        applicationId = configuredApplicationId
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "OpenGPS-NMEA: No release keystore configured; signing release " +
+                        "build with the debug keystore. Configure android/key.properties " +
+                        "or CI secrets before distributing.",
+                )
+                signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
