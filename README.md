@@ -169,8 +169,9 @@ flutter build apk --release
 flutter build ios --release
 ```
 
-Before publishing, replace the placeholder Android application id
-(`com.example.opengps_nmea`) and configure release signing.
+Before publishing, configure your own application/bundle ID and signing
+credentials (see [`docs/RELEASE.md`](docs/RELEASE.md) for local and GitHub
+Actions release signing).
 
 ## Testing
 
@@ -209,6 +210,8 @@ safety-critical navigation.
 
 - [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) — sentence matrix, TAIP field layout,
   reference frames, known protocol limitations.
+- [`docs/RELEASE.md`](docs/RELEASE.md) — GitHub Actions CI/CD pipelines, signing
+  secrets setup, and release process for Android (APK/AAB) and iOS (IPA).
 - [`CHANGELOG.md`](CHANGELOG.md) — what changed, including breaking wire-format
   changes and how existing installations migrate.
 

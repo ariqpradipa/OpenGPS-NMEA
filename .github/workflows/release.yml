@@ -1,0 +1,666 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semver version without leading v (defaults to pubspec.yaml)'
+        required: false
+        type: string
+      build_number:
+        description: 'Integer build number (defaults to GitHub run number)'
+        required: false
+        type: string
+      ios_export_method:
+        description: 'iOS IPA export method (used when Apple signing secrets are configured)'
+        required: false
+        default: 'release-testing'
+        type: choice
+        options:
+          - release-testing
+          - app-store-connect
+          - debugging
+          - enterprise
+      upload_testflight:
+        description: 'Upload signed iOS IPA to TestFlight / App Store Connect'
+        required: false
+        default: false
+        type: boolean
+      create_github_release:
+        description: 'Publish artifacts to a GitHub Release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate release and run quality gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      create_github_release: ${{ steps.meta.outputs.create_github_release }}
+      ios_export_method: ${{ steps.meta.outputs.ios_export_method }}
+      upload_testflight: ${{ steps.meta.outputs.upload_testflight }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_IOS_EXPORT_METHOD: ${{ inputs.ios_export_method }}
+          INPUT_UPLOAD_TESTFLIGHT: ${{ inputs.upload_testflight }}
+          INPUT_CREATE_RELEASE: ${{ inputs.create_github_release }}
+          IOS_DEFAULT_EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD }}
+          IOS_DEFAULT_UPLOAD_TESTFLIGHT: ${{ vars.IOS_UPLOAD_TESTFLIGHT }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+
+          pubspec_version=$(awk '/^version:/ { print $2; exit }' pubspec.yaml)
+          pubspec_name="${pubspec_version%%+*}"
+
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            tag_name="$REF_NAME"
+            version_name="${tag_name#v}"
+            create_release="true"
+            ios_export_method="${IOS_DEFAULT_EXPORT_METHOD:-release-testing}"
+            upload_testflight="${IOS_DEFAULT_UPLOAD_TESTFLIGHT:-false}"
+          else
+            version_name="${INPUT_VERSION:-$pubspec_name}"
+            version_name="${version_name#v}"
+            tag_name="v${version_name}"
+            create_release="${INPUT_CREATE_RELEASE:-true}"
+            ios_export_method="${INPUT_IOS_EXPORT_METHOD:-release-testing}"
+            upload_testflight="${INPUT_UPLOAD_TESTFLIGHT:-false}"
+          fi
+
+          if ! [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semantic version '${version_name}'. Expected X.Y.Z or X.Y.Z-prerelease."
+            exit 1
+          fi
+
+          build_number="${INPUT_BUILD_NUMBER:-$RUN_NUMBER}"
+          if ! [[ "$build_number" =~ ^[0-9]+$ ]] || (( build_number < 1 )); then
+            echo "::error::Invalid build_number '${build_number}'. Must be a positive integer."
+            exit 1
+          fi
+
+          case "$ios_export_method" in
+            release-testing|app-store-connect|debugging|enterprise) ;;
+            *)
+              echo "::error::Invalid ios_export_method '${ios_export_method}'. Expected release-testing, app-store-connect, debugging, or enterprise."
+              exit 1
+              ;;
+          esac
+
+          if [[ "$upload_testflight" == "true" && "$ios_export_method" != "app-store-connect" ]]; then
+            echo "::error::upload_testflight=true requires ios_export_method=app-store-connect (got '${ios_export_method}')."
+            exit 1
+          fi
+
+          if [[ "$version_name" == *-* ]]; then
+            is_prerelease="true"
+          else
+            is_prerelease="false"
+          fi
+
+          {
+            echo "version_name=${version_name}"
+            echo "build_number=${build_number}"
+            echo "tag_name=${tag_name}"
+            echo "is_prerelease=${is_prerelease}"
+            echo "create_github_release=${create_release}"
+            echo "ios_export_method=${ios_export_method}"
+            echo "upload_testflight=${upload_testflight}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Release Metadata"
+            echo ""
+            echo "- **Version:** \`${version_name}+${build_number}\`"
+            echo "- **Tag:** \`${tag_name}\`"
+            echo "- **Pre-release:** \`${is_prerelease}\`"
+            echo "- **iOS export method:** \`${ios_export_method}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: ./.github/actions/setup-flutter
+
+      - name: Verify formatting
+        run: dart format --output=none --set-exit-if-changed lib test integration_test
+
+      - name: Static analysis
+        run: flutter analyze --fatal-infos --fatal-warnings
+
+      - name: Run full test suite
+        run: flutter test
+
+  build-android:
+    name: Build Android Release (APK & AAB)
+    runs-on: ubuntu-latest
+    needs: prepare
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - uses: ./.github/actions/setup-flutter
+
+      - name: Configure Android release signing
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            keystore_path="${RUNNER_TEMP}/android-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore_path"
+            chmod 600 "$keystore_path"
+            echo "ANDROID_KEYSTORE_PATH=${keystore_path}" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_requireReleaseSigning=true" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Android release signing configured."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Android signing secrets are not configured; building debug-signed release artifacts."
+          fi
+
+      - name: Build universal APK, per-ABI APKs, and AAB
+        env:
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p \
+            build/symbols/android/apk-universal \
+            build/symbols/android/apk-split \
+            build/symbols/android/aab
+
+          # Each --obfuscate build generates its own symbol mapping, so keep
+          # separate symbol directories per artifact type for accurate symbolication.
+          flutter build apk --release \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --obfuscate \
+            --split-debug-info=build/symbols/android/apk-universal
+
+          # Per-ABI split APKs (smaller per-device downloads)
+          flutter build apk --release --split-per-abi \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --obfuscate \
+            --split-debug-info=build/symbols/android/apk-split
+
+          # Android App Bundle (for Google Play distribution)
+          flutter build appbundle --release \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --obfuscate \
+            --split-debug-info=build/symbols/android/aab
+
+      - name: Stage release artifacts and generate SHA-256 checksums
+        env:
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/android-release"
+          mkdir -p "$out_dir"
+
+          suffix=""
+          if [[ "$SIGNED" != "true" ]]; then
+            suffix="-unsigned"
+          fi
+
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "${out_dir}/OpenGPS-NMEA-${VERSION_NAME}-android-universal${suffix}.apk"
+
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            if [[ -f "$src" ]]; then
+              cp "$src" "${out_dir}/OpenGPS-NMEA-${VERSION_NAME}-android-${abi}${suffix}.apk"
+            fi
+          done
+
+          cp build/app/outputs/bundle/release/app-release.aab \
+            "${out_dir}/OpenGPS-NMEA-${VERSION_NAME}-android${suffix}.aab"
+
+          (cd "$out_dir" && sha256sum *.apk *.aab > SHA256SUMS-android.txt)
+          cat "${out_dir}/SHA256SUMS-android.txt"
+
+          {
+            echo "## Android Release Artifacts (signed: \`${SIGNED}\`)"
+            echo ""
+            echo '```'
+            cat "${out_dir}/SHA256SUMS-android.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: ${{ runner.temp }}/android-release/*
+          retention-days: 30
+
+      - name: Upload Android debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-android
+          path: build/symbols/android
+          retention-days: 90
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/android-release.jks"
+
+  build-ios:
+    name: Build iOS Release (IPA)
+    runs-on: macos-latest
+    needs: prepare
+    timeout-minutes: 40
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-flutter
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ios/Pods
+          key: ${{ runner.os }}-pods-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Configure Apple code signing (when secrets are present)
+        id: signing
+        env:
+          IOS_DIST_CERT_BASE64: ${{ secrets.IOS_DIST_CERT_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_BUNDLE_ID_VAR: ${{ vars.IOS_BUNDLE_ID }}
+          EXPORT_METHOD: ${{ needs.prepare.outputs.ios_export_method }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$IOS_DIST_CERT_BASE64" || -z "$IOS_DIST_CERT_PASSWORD" || -z "$IOS_PROVISION_PROFILE_BASE64" || -z "$IOS_TEAM_ID" ]]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Apple signing secrets are not configured; building an unsigned release IPA."
+            exit 0
+          fi
+
+          cert_path="${RUNNER_TEMP}/dist_cert.p12"
+          profile_path="${RUNNER_TEMP}/profile.mobileprovision"
+          profile_plist="${RUNNER_TEMP}/profile.plist"
+          keychain_path="${RUNNER_TEMP}/app-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 32)"
+
+          printf '%s' "$IOS_DIST_CERT_BASE64" | tr -d '[:space:]' | base64 --decode > "$cert_path"
+          printf '%s' "$IOS_PROVISION_PROFILE_BASE64" | tr -d '[:space:]' | base64 --decode > "$profile_path"
+          chmod 600 "$cert_path" "$profile_path"
+
+          # Create ephemeral locked-down signing keychain.
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$cert_path" \
+            -P "$IOS_DIST_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 \
+            -k "$keychain_path"
+          security set-key-partition-list \
+            -S apple-tool:,apple: \
+            -k "$keychain_password" \
+            "$keychain_path"
+          security list-keychain -d user -s "$keychain_path" login.keychain-db
+
+          # Extract exact signing identity SHA-1 from the temporary keychain.
+          sign_identity=$(security find-identity -v -p codesigning "$keychain_path" \
+            | awk '/^[[:space:]]*1\)/ { print $2; exit }')
+          if [[ -z "$sign_identity" ]]; then
+            echo "::error::No valid code-signing identity found inside IOS_DIST_CERT_BASE64."
+            exit 1
+          fi
+
+          # Install provisioning profile and extract UUID + Bundle ID.
+          security cms -D -i "$profile_path" > "$profile_plist"
+          profile_uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$profile_plist")
+          app_id=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$profile_plist")
+          profile_bundle_id="${app_id#*.}"
+
+          if [[ "$profile_bundle_id" == "*" || "$profile_bundle_id" == *'*'* ]]; then
+            bundle_id="${IOS_BUNDLE_ID_VAR:-com.example.opengpsNmea}"
+          else
+            bundle_id="${IOS_BUNDLE_ID_VAR:-$profile_bundle_id}"
+          fi
+
+          # Install provisioning profile for both Xcode <=15 and Xcode 16+ locations.
+          for profiles_dir in \
+            "${HOME}/Library/MobileDevice/Provisioning Profiles" \
+            "${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$profiles_dir"
+            cp "$profile_path" "${profiles_dir}/${profile_uuid}.mobileprovision"
+          done
+
+          # Write ExportOptions.plist for manual CI signing.
+          export_plist="${RUNNER_TEMP}/ExportOptions.plist"
+          cat > "$export_plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>${EXPORT_METHOD}</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>signingCertificate</key>
+            <string>${sign_identity}</string>
+            <key>teamID</key>
+            <string>${IOS_TEAM_ID}</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${bundle_id}</key>
+              <string>${profile_uuid}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          {
+            echo "signed=true"
+            echo "profile_uuid=${profile_uuid}"
+            echo "bundle_id=${bundle_id}"
+            echo "sign_identity=${sign_identity}"
+            echo "export_plist=${export_plist}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build signed iOS IPA
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          PROFILE_UUID: ${{ steps.signing.outputs.profile_uuid }}
+          BUNDLE_ID: ${{ steps.signing.outputs.bundle_id }}
+          SIGN_IDENTITY: ${{ steps.signing.outputs.sign_identity }}
+          EXPORT_PLIST: ${{ steps.signing.outputs.export_plist }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/symbols/ios "${RUNNER_TEMP}/ios-release"
+
+          # Scope manual code signing strictly to the Runner target's Release
+          # configuration so CocoaPods frameworks and SwiftPM packages keep
+          # their own signing and bundle IDs.
+          python3 .github/scripts/configure_ios_signing.py \
+            --pbxproj ios/Runner.xcodeproj/project.pbxproj \
+            --team-id "$IOS_TEAM_ID" \
+            --bundle-id "$BUNDLE_ID" \
+            --sign-identity "$SIGN_IDENTITY" \
+            --profile-uuid "$PROFILE_UUID"
+          plutil -lint ios/Runner.xcodeproj/project.pbxproj
+
+          flutter build ipa --release \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --obfuscate \
+            --split-debug-info=build/symbols/ios \
+            --export-options-plist="$EXPORT_PLIST"
+
+          ipa_src=$(find build/ios/ipa -maxdepth 1 -name '*.ipa' | head -n 1)
+          if [[ -z "$ipa_src" ]]; then
+            echo "::error::No .ipa file produced by flutter build ipa."
+            exit 1
+          fi
+
+          cp "$ipa_src" "${RUNNER_TEMP}/ios-release/OpenGPS-NMEA-${VERSION_NAME}-ios.ipa"
+
+      - name: Build unsigned iOS IPA (fallback when Apple secrets are not configured)
+        if: steps.signing.outputs.signed != 'true'
+        env:
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/symbols/ios "${RUNNER_TEMP}/ios-release" "${RUNNER_TEMP}/payload-stage/Payload"
+
+          flutter build ios --release --no-codesign \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --obfuscate \
+            --split-debug-info=build/symbols/ios
+
+          cp -R build/ios/iphoneos/Runner.app "${RUNNER_TEMP}/payload-stage/Payload/Runner.app"
+          (
+            cd "${RUNNER_TEMP}/payload-stage"
+            zip -r -y "${RUNNER_TEMP}/ios-release/OpenGPS-NMEA-${VERSION_NAME}-ios-unsigned.ipa" Payload
+          )
+
+      - name: Upload signed IPA to TestFlight / App Store Connect (optional)
+        if: needs.prepare.outputs.upload_testflight == 'true'
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGNED" != "true" ]]; then
+            echo "::error::TestFlight upload requested but Apple signing secrets (IOS_DIST_CERT_BASE64, etc.) are not configured."
+            exit 1
+          fi
+          if [[ -z "$API_KEY_ID" || -z "$API_ISSUER_ID" || -z "$API_KEY_BASE64" ]]; then
+            echo "::error::TestFlight upload requested but APP_STORE_CONNECT_API_* secrets are missing."
+            exit 1
+          fi
+          mkdir -p "${HOME}/.appstoreconnect/private_keys"
+          key_file="${HOME}/.appstoreconnect/private_keys/AuthKey_${API_KEY_ID}.p8"
+          printf '%s' "$API_KEY_BASE64" | tr -d '[:space:]' | base64 --decode > "$key_file"
+          chmod 600 "$key_file"
+
+          xcrun altool --upload-app \
+            -f "${RUNNER_TEMP}/ios-release/OpenGPS-NMEA-${VERSION_NAME}-ios.ipa" \
+            -t ios \
+            --apiKey "$API_KEY_ID" \
+            --apiIssuer "$API_ISSUER_ID"
+
+      - name: Generate iOS SHA-256 checksums
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/ios-release"
+          (cd "$out_dir" && shasum -a 256 *.ipa > SHA256SUMS-ios.txt)
+          cat "${out_dir}/SHA256SUMS-ios.txt"
+
+          {
+            echo "## iOS Release Artifacts (signed: \`${SIGNED}\`)"
+            echo ""
+            echo '```'
+            cat "${out_dir}/SHA256SUMS-ios.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload iOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: ${{ runner.temp }}/ios-release/*
+          retention-days: 30
+
+      - name: Upload iOS debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-ios
+          path: build/symbols/ios
+          retention-days: 90
+
+      - name: Clean up Apple signing credentials and keychain
+        if: always()
+        run: |
+          security delete-keychain "${RUNNER_TEMP}/app-signing.keychain-db" 2>/dev/null || true
+          rm -f "${RUNNER_TEMP}/dist_cert.p12" \
+                "${RUNNER_TEMP}/profile.mobileprovision" \
+                "${RUNNER_TEMP}/profile.plist" \
+                "${RUNNER_TEMP}/ExportOptions.plist"
+          rm -rf "${HOME}/Library/MobileDevice/Provisioning Profiles" \
+                 "${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+                 "${HOME}/.appstoreconnect/private_keys"
+
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [prepare, build-android, build-ios]
+    if: needs.prepare.outputs.create_github_release == 'true'
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-android
+          path: release-assets
+
+      - name: Download iOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-ios
+          path: release-assets
+
+      - name: Combine checksums and prepare release notes
+        env:
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          ANDROID_SIGNED: ${{ needs.build-android.outputs.signed }}
+          IOS_SIGNED: ${{ needs.build-ios.outputs.signed }}
+        run: |
+          set -euo pipefail
+          cat release-assets/SHA256SUMS-android.txt release-assets/SHA256SUMS-ios.txt \
+            > release-assets/SHA256SUMS.txt
+          rm -f release-assets/SHA256SUMS-android.txt release-assets/SHA256SUMS-ios.txt
+
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          {
+            echo "## OpenGPS-NMEA ${VERSION_NAME} (build ${BUILD_NUMBER})"
+            echo ""
+            echo "| Platform | Signing |"
+            echo "|---|---|"
+            echo "| Android (APK + AAB) | $( [[ "$ANDROID_SIGNED" == "true" ]] && echo "Signed release" || echo "Unsigned / debug-signed" ) |"
+            echo "| iOS (IPA) | $( [[ "$IOS_SIGNED" == "true" ]] && echo "Signed release" || echo "Unsigned (re-sign / sideload)" ) |"
+            echo ""
+          } > "$notes_file"
+
+          # Extract section for this version from CHANGELOG.md if present (POSIX awk).
+          if [[ -f CHANGELOG.md ]]; then
+            section=$(awk -v ver="$VERSION_NAME" '
+              {
+                if (found) {
+                  if ($0 ~ /^## /) exit
+                  print
+                } else if ($0 ~ /^## /) {
+                  hdr = $0
+                  sub(/^## +\[?v?/, "", hdr)
+                  if (hdr == ver ||
+                      substr(hdr, 1, length(ver) + 1) == ver "]" ||
+                      substr(hdr, 1, length(ver) + 1) == ver " ") {
+                    found = 1
+                  }
+                }
+              }
+            ' CHANGELOG.md)
+            if [[ -n "$section" ]]; then
+              {
+                echo "### Changelog"
+                echo ""
+                printf '%s\n' "$section"
+                echo ""
+              } >> "$notes_file"
+            fi
+          fi
+
+          {
+            echo "### SHA-256 Checksums"
+            echo ""
+            echo '```'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+          } >> "$notes_file"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+            edit_args=(release edit "$TAG_NAME" --notes-file "$notes_file")
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              edit_args+=(--prerelease)
+            else
+              edit_args+=(--prerelease=false)
+            fi
+            gh "${edit_args[@]}"
+          else
+            args=(
+              release create "$TAG_NAME"
+              release-assets/*
+              --target "$COMMIT_SHA"
+              --title "OpenGPS-NMEA ${VERSION_NAME}"
+              --notes-file "$notes_file"
+              --generate-notes
+            )
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh "${args[@]}"
+          fi
