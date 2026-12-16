@@ -44,8 +44,9 @@ settings model. It is not drop-in compatible with `1.0.0` output; see
   successful unlock.
 - Settings are stored as one versioned JSON document with tolerant decoding and
   range clamping; earlier per-key storage is migrated automatically.
-- CI (format, analyze, tests, Android debug build, unsigned iOS build), an MIT
-  `LICENSE`, this changelog, and `docs/PROTOCOLS.md`.
+- CI/CD workflows (format, analyze, tests, Android APK/AAB and iOS IPA release
+  builds), a GNU GPL v3.0 `LICENSE`, this changelog, `docs/PROTOCOLS.md`, and
+  `docs/RELEASE.md`.
 
 ### Fixed
 
