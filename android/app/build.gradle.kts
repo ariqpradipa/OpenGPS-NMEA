@@ -88,6 +88,10 @@ android {
 
     buildTypes {
         release {
+            // R8 code/resource shrinking and ProGuard files
+            // (`proguard-android-optimize.txt`, Flutter's `flutter_proguard_rules.pro`,
+            // and `android/app/proguard-rules.pro`) are configured automatically by
+            // `dev.flutter.flutter-gradle-plugin` (and respect `--no-shrink`).
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
@@ -98,12 +102,6 @@ android {
                 )
                 signingConfigs.getByName("debug")
             }
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
         }
     }
 }

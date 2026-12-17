@@ -5,7 +5,7 @@ action ([`.github/actions/setup-flutter/action.yml`](../.github/actions/setup-fl
 
 | Workflow | File | Trigger | What it does |
 |---|---|---|---|
-| **CI** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Push to `main`, PRs | Format check, `flutter analyze --fatal-infos --fatal-warnings`, tests + coverage report, Android debug APK artifact, unsigned iOS debug build |
+| **CI** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Push to `main`, PRs | Format check, `flutter analyze --fatal-infos --fatal-warnings`, tests + coverage report, unsigned Android release APK (exercises R8/ProGuard), unsigned iOS release build |
 | **Release** | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | Tag `v*.*.*` or manual `workflow_dispatch` | Quality gate → Android universal APK + per-ABI APKs + Play Store AAB + iOS IPA + SHA-256 checksums + obfuscation symbols → GitHub Release (and optional TestFlight upload) |
 
 ---

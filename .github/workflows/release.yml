@@ -56,7 +56,7 @@ jobs:
       ios_export_method: ${{ steps.meta.outputs.ios_export_method }}
       upload_testflight: ${{ steps.meta.outputs.upload_testflight }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -162,16 +162,16 @@ jobs:
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - uses: ./.github/actions/setup-flutter
 
@@ -192,33 +192,47 @@ jobs:
             echo "ORG_GRADLE_PROJECT_requireReleaseSigning=true" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Android release signing configured."
+          elif [[ -n "$ANDROID_KEYSTORE_BASE64" || -n "$ANDROID_KEYSTORE_PASSWORD" || -n "$ANDROID_KEY_ALIAS" || -n "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error::Partial Android signing secrets detected. Configure all four of ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD, or leave all four unset."
+            exit 1
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Android signing secrets are not configured; building debug-signed release artifacts."
           fi
 
-      - name: Build universal APK, per-ABI APKs, and AAB
+      - name: Build and stage universal APK, per-ABI APKs, and AAB
         env:
           VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
           BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID }}
         run: |
           set -euo pipefail
+          out_dir="${RUNNER_TEMP}/android-release"
           mkdir -p \
+            "$out_dir" \
             build/symbols/android/apk-universal \
             build/symbols/android/apk-split \
             build/symbols/android/aab
 
+          suffix=""
+          if [[ "$SIGNED" != "true" ]]; then
+            suffix="-unsigned"
+          fi
+
           # Each --obfuscate build generates its own symbol mapping, so keep
-          # separate symbol directories per artifact type for accurate symbolication.
+          # separate symbol directories per artifact type for accurate symbolication,
+          # and stage each output immediately after building.
           flutter build apk --release \
             --build-name="$VERSION_NAME" \
             --build-number="$BUILD_NUMBER" \
             --obfuscate \
             --split-debug-info=build/symbols/android/apk-universal
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "${out_dir}/OpenGPS-NMEA-${VERSION_NAME}-android-universal${suffix}.apk"
 
           # Per-ABI split APKs (smaller per-device downloads)
           flutter build apk --release --split-per-abi \
@@ -226,31 +240,6 @@ jobs:
             --build-number="$BUILD_NUMBER" \
             --obfuscate \
             --split-debug-info=build/symbols/android/apk-split
-
-          # Android App Bundle (for Google Play distribution)
-          flutter build appbundle --release \
-            --build-name="$VERSION_NAME" \
-            --build-number="$BUILD_NUMBER" \
-            --obfuscate \
-            --split-debug-info=build/symbols/android/aab
-
-      - name: Stage release artifacts and generate SHA-256 checksums
-        env:
-          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
-          SIGNED: ${{ steps.signing.outputs.signed }}
-        run: |
-          set -euo pipefail
-          out_dir="${RUNNER_TEMP}/android-release"
-          mkdir -p "$out_dir"
-
-          suffix=""
-          if [[ "$SIGNED" != "true" ]]; then
-            suffix="-unsigned"
-          fi
-
-          cp build/app/outputs/flutter-apk/app-release.apk \
-            "${out_dir}/OpenGPS-NMEA-${VERSION_NAME}-android-universal${suffix}.apk"
-
           for abi in arm64-v8a armeabi-v7a x86_64; do
             src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
             if [[ -f "$src" ]]; then
@@ -258,8 +247,21 @@ jobs:
             fi
           done
 
+          # Android App Bundle (for Google Play distribution)
+          flutter build appbundle --release \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --obfuscate \
+            --split-debug-info=build/symbols/android/aab
           cp build/app/outputs/bundle/release/app-release.aab \
             "${out_dir}/OpenGPS-NMEA-${VERSION_NAME}-android${suffix}.aab"
+
+      - name: Generate Android SHA-256 checksums
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/android-release"
 
           (cd "$out_dir" && sha256sum *.apk *.aab > SHA256SUMS-android.txt)
           cat "${out_dir}/SHA256SUMS-android.txt"
@@ -273,14 +275,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Android release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: ${{ runner.temp }}/android-release/*
           retention-days: 30
 
       - name: Upload Android debug symbols
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: symbols-android
           path: build/symbols/android
@@ -298,12 +300,12 @@ jobs:
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-flutter
 
       - name: Cache CocoaPods
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ios/Pods
           key: ${{ runner.os }}-pods-${{ hashFiles('ios/Podfile.lock') }}
@@ -321,10 +323,14 @@ jobs:
           EXPORT_METHOD: ${{ needs.prepare.outputs.ios_export_method }}
         run: |
           set -euo pipefail
-          if [[ -z "$IOS_DIST_CERT_BASE64" || -z "$IOS_DIST_CERT_PASSWORD" || -z "$IOS_PROVISION_PROFILE_BASE64" || -z "$IOS_TEAM_ID" ]]; then
+          if [[ -z "$IOS_DIST_CERT_BASE64" && -z "$IOS_DIST_CERT_PASSWORD" && -z "$IOS_PROVISION_PROFILE_BASE64" && -z "$IOS_TEAM_ID" ]]; then
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Apple signing secrets are not configured; building an unsigned release IPA."
             exit 0
+          fi
+          if [[ -z "$IOS_DIST_CERT_BASE64" || -z "$IOS_DIST_CERT_PASSWORD" || -z "$IOS_PROVISION_PROFILE_BASE64" || -z "$IOS_TEAM_ID" ]]; then
+            echo "::error::Partial Apple signing secrets detected. Configure all four of IOS_DIST_CERT_BASE64, IOS_DIST_CERT_PASSWORD, IOS_PROVISION_PROFILE_BASE64, and IOS_TEAM_ID, or leave all four unset."
+            exit 1
           fi
 
           cert_path="${RUNNER_TEMP}/dist_cert.p12"
@@ -523,14 +529,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload iOS release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-ios
           path: ${{ runner.temp }}/ios-release/*
           retention-days: 30
 
       - name: Upload iOS debug symbols
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: symbols-ios
           path: build/symbols/ios
@@ -557,16 +563,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download Android artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-android
           path: release-assets
 
       - name: Download iOS artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-ios
           path: release-assets
